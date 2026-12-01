@@ -14,14 +14,23 @@ The boot and vendor ZIP entries were read by byte range from the public [October
 - The boot image contains an uncompressed 23,789,928-byte ARM64 kernel, an 837,764-byte ramdisk and a 489,472-byte Samsung DTBH section. All three shipped A7 device trees, spanning rev 0, 1–2 and 3–255, declare ACPM mailbox `0x11c40000 / 0x1000`, SRAM `0x02052000 / 0x1b000` and initdata offset `0x4b80`. The packaged memory nodes include two zero-sized high banks, so they do not determine the handset's final RAM map.
 - The shipped vendor partition identifies Android 11, vendor SDK 30, and **VINTF target level 3**. It contains HIDL audio 4.0, camera provider 2.5, graphics allocator 2.0 and composer 2.4, Keymaster 3.0, radio 1.4 and a Wi-Fi 1.0 service fragment. It also contains `lib64/egl/libGLES_mali.so` and device and common vendor files. This establishes which interfaces and files shipped. Their original stock firmware extraction and Android 17 runtime compatibility are unverified.
 
-The A7 device and Exynos7885 common source references are `f17643ba01010c45b628d5acb8f48350ded61606` and `f2ce8d2093711026f021cba7036334d381d455ef`. The [research manifest](../manifests/lineage-18.1-research.xml) pins candidate device vendor files at `5e79a4f2536f755a1356636794df4b1bf0cfe780` and common vendor files at `51a9202e8b6d5e4852fdfbb31e5cd1e6769599af`. The pinned extraction list references SM-A750FN firmware. The release inspection does not establish the exact vendor revisions or blob provenance for SM-A750F.
+At the time identified by the October kernel build string, the public
+`lineage-18.1` device and common branch candidates were
+`f17643ba01010c45b628d5acb8f48350ded61606` and
+`1b0e8ced1860abed0810d853a60215f111048d05`. The later common research pin
+`f2ce8d2093711026f021cba7036334d381d455ef` differs from the October candidate
+only in `sepolicy/vendor/tee.te`. The release has no resolved source manifest
+establishing the actual device and common checkout revisions.
 
-Five sampled October vendor files matched the pinned Git blob hashes. The
-device matches were `lib64/hw/camera.exynos7885.so`, `etc/libnfc-nci.conf`
-and `etc/nfc/libnfc-nxp_RF.conf`. The common matches were `bin/hw/rild`
-and `lib64/egl/libGLES_mali.so`. These bytes can serve as compatibility
-references. They do not identify the original extraction firmware or prove
-that every file in either revision shipped.
+All 188 regular files under the pinned vendor repositories' `proprietary/vendor/`
+paths matched their Git blob IDs in the October vendor image. The
+[research manifest](../manifests/lineage-18.1-research.xml) pins 129 device
+files at `5e79a4f2536f755a1356636794df4b1bf0cfe780` and 59 common files at
+`51a9202e8b6d5e4852fdfbb31e5cd1e6769599af`. Matches include the camera
+module, NFC configuration, radio daemon and Mali GLES library. The pinned
+extraction list names SM-A750FN firmware. The matching bytes establish the
+October release's reusable vendor inputs while the original extraction
+provenance for SM-A750F remains unknown.
 
 ## Public OTA records
 
