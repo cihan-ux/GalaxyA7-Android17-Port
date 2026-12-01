@@ -52,10 +52,26 @@ rebuilt the DTBH byte for byte from the three released DTBs (SHA-256
 
 The modern Linux 6.15 Image from [CI 42505758584](https://github.com/cihan-ux/GalaxyA7-Android17-Port/actions/runs/42505758584)
 is 39,526,912 bytes. It exceeds the pinned BOOT limit by 5,972,480 bytes
-before a ramdisk or DTBH is added. The remaining integration requires
-boot-capable A7 device trees, A7 power and storage support, an Android 17
-ramdisk, and wiring this packaging step into the A7 build target. No Android
-17 boot image is verified.
+before a ramdisk or DTBH is added.
+
+A local size experiment on the same Linux 6.15 commit started with ARM64
+`defconfig`, applied the reviewed Android fragment, disabled the other
+`ARCH_*` platforms declared in `arch/arm64/Kconfig.platforms` and selected
+`CONFIG_CC_OPTIMIZE_FOR_SIZE`. All 15 reviewed Binder, SELinux, BPF and
+Exynos settings remained enabled. The first build hit a 20-minute timeout.
+An incremental retry reused the output tree and linked an AArch64 Image
+of **22,112,768 bytes**, SHA-256
+`9252f90cc161baee5ee93b61414bdbb9e2f30ad8fd6d8f2542a83e8c094898d5`.
+The kernel contains the ACPM diagnostic and the separate A7 lab DTB
+keeps its probe disabled. With the October reference payload sizes and
+padding, the estimated BOOT image size is 23,445,520 bytes, leaving
+10,108,912 bytes under the pinned BOOT limit.
+
+The remaining integration requires boot-capable A7 device trees, working
+A7 power and storage support, actual Android 17 payloads, vendor
+compatibility, and wiring the packer into the platform build. The size
+estimate uses the Android 11 payloads. It does not validate Android 17
+packaging or boot. No Android 17 boot image is available.
 
 ## Explicit kernel / vendor / SELinux blockers
 
