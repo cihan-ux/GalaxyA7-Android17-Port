@@ -53,6 +53,14 @@ remain untested. Ask before any phone write, flash, or erase. Defer Android
   scaffold plus separate eMMC, keys and ACPM lab DTS files. The build needs
   real revision-specific DTS sources **and** Kbuild entries before the
   Samsung packaging hook can see those three outputs.
+- Ran the pinned `dtbhtoolExynos` directly on the existing Linux 6.15 lab DTB
+  (renamed to the expected A7 filename in a disposable directory). It also
+  rejects it with `model_info-chip ... is of invalid size` and
+  `unable to locate any dtbs`. The lab DTS lacks Samsung's DTBH selection
+  metadata. The pinned A7 sources define `model_info-chip = <7885>`, Android /
+  Samsung platform strings, and revision ranges `0..0`, `1..2`, and `3..255`.
+  Add and validate those fields on real revision DTBs; the lab output is not
+  suitable for boot packaging.
 - Retrieved the missing A7 legacy DTS include files from the pinned
   `6020dfa8315134187f07ca903c9d2ed7ee0256f5` source into the current host's
   scratch directory (about 120 KiB; no full sync). This confirms the board
