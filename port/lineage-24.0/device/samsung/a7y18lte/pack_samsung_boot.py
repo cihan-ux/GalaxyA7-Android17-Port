@@ -49,10 +49,10 @@ def validate_dtbh(dtbh):
         raise ValueError("DTBH device-tree ranges overlap")
 
 
-def pack_boot(image, dtbh):
+def pack_boot(image, dtbh, partition_size=BOOT_LIMIT):
     total = len(image) + len(dtbh) + len(SAMSUNG_TRAILER)
-    if total > BOOT_LIMIT:
-        raise ValueError(f"Packed boot image would be {total} bytes, limit is {BOOT_LIMIT}")
+    if total > partition_size:
+        raise ValueError(f"Packed boot image would be {total} bytes, limit is {partition_size}")
     if len(image) < PAGE_SIZE or image[:8] != b"ANDROID!":
         raise ValueError("Expected an AOSP boot image")
     kernel_size, _, ramdisk_size, _, second_size, _, _, page, version = (
@@ -85,14 +85,16 @@ def main():
     parser.add_argument("boot_v0", type=Path)
     parser.add_argument("dtbh", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--partition-size", type=int, default=BOOT_LIMIT)
     args = parser.parse_args()
     try:
         if args.output.resolve() in {args.boot_v0.resolve(), args.dtbh.resolve()}:
             raise ValueError("Output must differ from both inputs")
         if (args.boot_v0.stat().st_size + args.dtbh.stat().st_size +
-                len(SAMSUNG_TRAILER) > BOOT_LIMIT):
-            raise ValueError(f"Packed boot image exceeds the {BOOT_LIMIT}-byte limit")
-        packed = pack_boot(args.boot_v0.read_bytes(), args.dtbh.read_bytes())
+                len(SAMSUNG_TRAILER) > args.partition_size):
+            raise ValueError(f"Packed boot image exceeds the {args.partition_size}-byte limit")
+        packed = pack_boot(args.boot_v0.read_bytes(), args.dtbh.read_bytes(),
+                           args.partition_size)
         with tempfile.NamedTemporaryFile(dir=args.output.parent) as output:
             output.write(packed)
             output.flush()

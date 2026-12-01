@@ -3,7 +3,6 @@ import struct
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
                        "port/lineage-24.0/device/samsung/a7y18lte"))
@@ -37,9 +36,9 @@ class A7SamsungBootTests(unittest.TestCase):
 
     def test_rejects_oversize_output_including_samsung_marker(self):
         total = len(self.image) + len(self.dtbh) + len(boot.SAMSUNG_TRAILER)
-        with patch.object(boot, "BOOT_LIMIT", total - 1):
-            with self.assertRaisesRegex(ValueError, "limit"):
-                boot.pack_boot(self.image, self.dtbh)
+        with self.assertRaisesRegex(ValueError, "limit"):
+            boot.pack_boot(self.image, self.dtbh, partition_size=total - 1)
+        self.assertEqual(len(boot.pack_boot(self.image, self.dtbh, total)), total)
 
     def test_rejects_already_packaged_or_non_v0_input(self):
         struct.pack_into("<I", self.image, 40, 2)

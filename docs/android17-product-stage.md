@@ -67,11 +67,27 @@ keeps its probe disabled. With the October reference payload sizes and
 padding, the estimated BOOT image size is 23,445,520 bytes, leaving
 10,108,912 bytes under the pinned BOOT limit.
 
-The remaining integration requires boot-capable A7 device trees, working
-A7 power and storage support, actual Android 17 payloads, vendor
-compatibility, and wiring the packer into the platform build. The size
-estimate uses the Android 11 payloads. It does not validate Android 17
-packaging or boot. No Android 17 boot image is available.
+The packer is now wired to LineageOS's `BOARD_CUSTOM_BOOTIMG_MK` hook for
+both installed boot and recovery images. `Android.bp` exposes the host packer;
+the makefile creates the three-entry Samsung DTBH using the pinned native
+`dtbhtoolExynos`, invokes Android 17 `mkbootimg` for header v0, and enforces
+each partition's configured size. It fails closed for AVB and alternate boot
+layouts that the A7 reference does not use.
+
+A host Make harness ran the normal boot and recovery rules with the October
+Android 11 reference payloads and reproduced both reference files byte for
+byte. This verifies build-rule integration and legacy packaging only. A
+second run with the modern 6.15 kernel and lab DTB stops at the first exact
+missing input, `exynos7885-a7y18lte_eur_open_00.dtb`, before it produces
+`dt.img`, `boot.img` or `recovery.img`. The rest of the required A7 DTB set is
+`_01.dtb` and `_03.dtb`. The disabled lab DTB is not a substitute for those
+board trees. Harness logs and a cross-chat handoff are in
+[`android17-continuation-log.md`](android17-continuation-log.md).
+
+The image-size estimate uses Android 11 payloads. Actual Android 17 ramdisk,
+vendor compatibility, A7 power/storage support, and a boot-capable modern A7
+DTB are still unverified. No Android 17 boot image or flashable ROM is
+available.
 
 ## Explicit kernel / vendor / SELinux blockers
 

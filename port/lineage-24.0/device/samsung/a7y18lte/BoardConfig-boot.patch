@@ -1,0 +1,10 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -10,4 +10,5 @@ DEVICE_PATH := device/samsung/a7y18lte
+ ## Include common BoardConfig
+ include device/samsung/exynos7885-common/BoardConfigCommon.mk
+-
++BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/samsung-boot.mk
++
+ # Fingerprint
