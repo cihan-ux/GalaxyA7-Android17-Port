@@ -4,7 +4,24 @@ Recorded 2026-11-10. **Research only; not an Android 17 boot claim.**
 
 ## User-confirmed runtime baseline
 
-The user reports that the 2026-10-17 LineageOS 18.1 (Android 11) build by A2L5E0X1 boots and works successfully on their Samsung Galaxy A7 2018 **SM-A750F** (`a7y18lte`). This is stronger practical evidence than a repository's branch label, but does **not** establish that every hardware feature was tested. No phone access or extraction has been performed.
+The user reports that LineageOS 18.1 (Android 11) by A2L5E0X1 runs on their **SM-A750F** (`a7y18lte`). The October 17 release is the working reference used here. Project notes disagree on whether the November 8 release was also tested. The handset's physical board revision and exact currently installed ZIP remain unconfirmed.
+
+## October release evidence
+
+The boot and vendor ZIP entries were read by byte range from the public [October 17 release](https://github.com/A2L5E0X1/lineage/releases/tag/a7y18lte-20261017) and checked against their ZIP lengths and CRCs. The full ZIP was not downloaded. Its published SHA-256 is `de3cc407bbb4ffa99f5d5f5f57fb2364218590a4280c81cf7b436b0605e0160a`.
+
+- The embedded kernel build string identifies **Linux 4.4.302-g6020dfa83151** with Android Clang 11.0.2. The embedded evaluated config, SHA-256 `2154538845b05ce6b2e2656f6635f4acf4045301087847293c71663afe74125c`, enables 4 KiB ARM64 pages, Exynos ACPM, S2MPU08 MFD and regulators, and Exynos MMC. The pinned A7 device tree requests `lineage_a7y18lte_defconfig`. The device and common tree build revisions are still unconfirmed.
+- The boot image contains an uncompressed 23,789,928-byte ARM64 kernel, an 837,764-byte ramdisk and a 489,472-byte Samsung DTBH section. All three shipped A7 device trees, spanning rev 0, 1–2 and 3–255, declare ACPM mailbox `0x11c40000 / 0x1000`, SRAM `0x02052000 / 0x1b000` and initdata offset `0x4b80`. The packaged memory nodes include two zero-sized high banks, so they do not determine the handset's final RAM map.
+- The shipped vendor partition identifies Android 11, vendor SDK 30, and **VINTF target level 3**. It contains HIDL audio 4.0, camera provider 2.5, graphics allocator 2.0 and composer 2.4, Keymaster 3.0, radio 1.4 and a Wi-Fi 1.0 service fragment. It also contains `lib64/egl/libGLES_mali.so` and device and common vendor files. This establishes which interfaces and files shipped. Their original stock firmware extraction and Android 17 runtime compatibility are unverified.
+
+The A7 device and Exynos7885 common source references are `f17643ba01010c45b628d5acb8f48350ded61606` and `f2ce8d2093711026f021cba7036334d381d455ef`. The [research manifest](../manifests/lineage-18.1-research.xml) pins candidate device vendor files at `5e79a4f2536f755a1356636794df4b1bf0cfe780` and common vendor files at `51a9202e8b6d5e4852fdfbb31e5cd1e6769599af`. The pinned extraction list references SM-A750FN firmware. The release inspection does not establish the exact vendor revisions or blob provenance for SM-A750F.
+
+Five sampled October vendor files matched the pinned Git blob hashes. The
+device matches were `lib64/hw/camera.exynos7885.so`, `etc/libnfc-nci.conf`
+and `etc/nfc/libnfc-nxp_RF.conf`. The common matches were `bin/hw/rild`
+and `lib64/egl/libGLES_mali.so`. These bytes can serve as compatibility
+references. They do not identify the original extraction firmware or prove
+that every file in either revision shipped.
 
 ## Public OTA records
 

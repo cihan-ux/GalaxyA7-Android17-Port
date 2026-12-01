@@ -59,10 +59,10 @@ an active PMIC regulator, or flash a kernel while any gate is unresolved.
 Build-only CI may compile a **default-off, unbound** research object. A
 successful `.o` or `built-in.a` is not an ACPM transaction or ROM.
 
-## Minimal next source milestone
+## Read-only discovery implemented
 
-Implement a **read-only, bounds-checked firmware descriptor snapshot**
-in a separately gated controller file, with host tests for inconsistent
-snapshots and malformed SRAM bounds. Keep IRQ, queue index writes,
-doorbells and regulator writes entirely out of that stage. Follow with
-an A7-specific DTS ownership review before any physical mapping.
+The [SRAM probe](a7-acpm-descriptor-snapshot.md) uses the resource shared by all
+three A7 board revisions in the October Android 11 release. Its driver and
+disabled lab DTB compile under Linux 6.15. Live resource ownership and the
+firmware descriptor remain untested. Queue writes, doorbells and regulator
+operations still depend on the remaining integration gates above.

@@ -45,6 +45,64 @@ static void rejected(struct a7_acpm_descriptor_snapshot *out)
 	assert(memcmp(out, &before, sizeof(before)) == 0);
 }
 
+struct test_reader {
+	unsigned int words_read;
+};
+
+static unsigned int read_word(void *source, unsigned int view,
+			      unsigned int offset)
+{
+	struct test_reader *reader = source;
+	const unsigned char *data = view ? b : a;
+	const unsigned int base = 0x900U + 2U * 72U;
+
+	assert(view <= 1U && offset % 4U == 0U);
+	assert((offset >= A7_ACPM_INITDATA_OFFSET &&
+		offset < A7_ACPM_INITDATA_OFFSET + 28U) ||
+	       (offset >= base && offset < base + 72U) ||
+	       (offset >= 0x100U && offset < 0x110U));
+	reader->words_read++;
+	return (unsigned int)data[offset] |
+	       ((unsigned int)data[offset + 1U] << 8) |
+	       ((unsigned int)data[offset + 2U] << 16) |
+	       ((unsigned int)data[offset + 3U] << 24);
+}
+
+static void check_word_reader(void)
+{
+	struct a7_acpm_descriptor_snapshot out, before;
+	struct test_reader reader = {0};
+	const unsigned int base = 0x900U + 2U * 72U;
+
+	fixture();
+	assert(a7_acpm_read_pmic_descriptor(read_word, &reader, sizeof(a), &out) == 0);
+	assert(reader.words_read == 2U * (7U + 18U + 4U));
+	assert(out.ap_tx_front == 2U && out.ap_rx_front == 1U);
+	before = out;
+
+	/* Reject a pointer disagreement before accessing the descriptor. */
+	reader.words_read = 0;
+	put(b, A7_ACPM_INITDATA_OFFSET + 8U, 0x800U);
+	assert(a7_acpm_read_pmic_descriptor(read_word, &reader, sizeof(a), &out) == -1);
+	assert(reader.words_read <= 14U);
+
+	/* Even matching pointers may not send reads into the prefix itself. */
+	reader.words_read = 0;
+	put(a, A7_ACPM_INITDATA_OFFSET + 8U, A7_ACPM_INITDATA_OFFSET);
+	put(b, A7_ACPM_INITDATA_OFFSET + 8U, A7_ACPM_INITDATA_OFFSET);
+	assert(a7_acpm_read_pmic_descriptor(read_word, &reader, sizeof(a), &out) == -1);
+	assert(reader.words_read == 14U);
+
+	/* Reject an index pointing into queue payload before reading that word. */
+	fixture();
+	reader.words_read = 0;
+	put(a, base + 16U, 0x200U);
+	put(b, base + 16U, 0x200U);
+	assert(a7_acpm_read_pmic_descriptor(read_word, &reader, sizeof(a), &out) == -1);
+	assert(reader.words_read == 2U * (7U + 18U));
+	assert(memcmp(&before, &out, sizeof(out)) == 0);
+}
+
 int main(void)
 {
 	const unsigned int base = 0x900U + 2U * 72U;
@@ -102,6 +160,7 @@ int main(void)
 	put(a, A7_ACPM_INITDATA_OFFSET + 8U, A7_ACPM_INITDATA_OFFSET);
 	memcpy(b, a, sizeof(a)); rejected(&out);
 	assert(memcmp(&before, &out, sizeof(out)) == 0);
+	check_word_reader();
 	puts("PASS: A7 firmware descriptor from two ordinary-RAM snapshots; bounded, stable, read-only");
 	puts("NO MMIO, IRQ, mailbox, firmware write, device probe, or flashable image");
 	return 0;
