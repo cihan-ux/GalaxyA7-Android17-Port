@@ -48,6 +48,21 @@ remain untested. Ask before any phone write, flash, or erase. Defer Android
   `Missing A7 board DTB out/obj/KERNEL_OBJ/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte_eur_open_00.dtb`.
   The rule requires the A7 revision DTBs `_00.dtb`, `_01.dtb`, and `_03.dtb`.
   Do not fabricate placeholders or substitute the lab DTB.
+- The root cause is confirmed in source: the Linux 6.15 Exynos DTS `Makefile`
+  has no A7 board DTB entries, and the modern source has only an identity
+  scaffold plus separate eMMC, keys and ACPM lab DTS files. The build needs
+  real revision-specific DTS sources **and** Kbuild entries before the
+  Samsung packaging hook can see those three outputs.
+- Retrieved the missing A7 legacy DTS include files from the pinned
+  `6020dfa8315134187f07ca903c9d2ed7ee0256f5` source into the current host's
+  scratch directory (about 120 KiB; no full sync). This confirms the board
+  revisions are not interchangeable: rev00 differs in GPIO and fingerprint
+  DTS and carries the I2C `0x48` touchscreen variant; rev01 covers hardware
+  revisions 1–2 and uses a different GPIO include; rev03 covers 3–255 and
+  changes GPIO and fingerprint configuration. No actual handset hardware
+  revision has been supplied or measured. Existing detailed inventory warns
+  that legacy RAM/carveouts and pin data still need modern binding and hardware
+  validation; no memory map or `permissive` bootargs were copied.
 - At this checkpoint, all **343 Python tests passed** and tracked-file
   `git diff --check` passed. The October payload harness verifies the host
   packaging integration only. It does not build Soong or a complete ROM.
@@ -91,11 +106,11 @@ See `docs/a7y18lte-s2mpu08-power-port-blocker.md`,
 ## Next engineering action
 
 Find or develop actual SM-A750F/A7 board DTS support in the Linux 6.15 source
-for revisions 00, 01, and 03. Compare the pinned 4.4 DTS files and the
-available October release DTBs against the existing Linux 6.15 kernel tree.
-Only port nodes whose A7 ownership, GPIOs, clocks, regulators, and memory
-regions can be verified from source evidence. The current first reproducible
-build blocker is the missing `_00.dtb`; after it is addressed, rebuild through
+for revisions 00, 01, and 03, and register those DTS files in its Kbuild
+Makefile. Compare the pinned 4.4 DTS files and available October release
+DTBs against the existing Linux 6.15 kernel tree. Only port nodes whose A7
+ownership, GPIOs, clocks, regulators, and memory regions can be verified from
+source evidence. Do not map legacy reserved-memory blindly. Rebuild through
 the verified normal packaging rules and follow each next error.
 
 Before any large sync/build, check available disk space and execution limits.
