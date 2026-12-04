@@ -12,6 +12,7 @@
 #include <linux/string.h>
 
 #include "exynos7885-acpm-descriptor-snapshot-lab.h"
+#include "exynos7885-acpm-read-plan-lab.h"
 
 #define EXYNOS7885_ACPM_SRAM_START 0x02052000
 
@@ -64,6 +65,29 @@ static bool exynos7885_acpm_same_indices(
 	       before->ap_tx_rear == after->ap_tx_rear &&
 	       before->ap_rx_front == after->ap_rx_front &&
 	       before->ap_rx_rear == after->ap_rx_rear;
+}
+
+/*
+ * Exercise the request planner against the validated descriptor in ordinary
+ * RAM. TOP register zero and the artificial clock are test inputs only.
+ * Do not retain a pending lifecycle: nothing has been sent to firmware.
+ */
+static int exynos7885_acpm_check_read_plan(
+			const struct a7_acpm_descriptor_snapshot *snapshot)
+{
+	struct a7_acpm_read_lifecycle lifecycle = { 0 };
+	struct a7_acpm_read_plan plan;
+	unsigned int sequence;
+
+	if (a7_acpm_prepare_begin_s2mpu08_read(&snapshot->framework,
+			&snapshot->pmic_channel, A7_ACPM_TOP_TYPE, 0, 0,
+			snapshot->ap_tx_front, snapshot->ap_tx_rear, 0, 1,
+			&lifecycle, &plan, &sequence))
+		return -EIO;
+	if (sequence != 1 || lifecycle.state != A7_ACPM_WAIT_PENDING ||
+	    plan.channel_id != A7_ACPM_PMIC_CHANNEL)
+		return -EIO;
+	return 0;
 }
 
 static unsigned int exynos7885_acpm_read_word(void *source,
@@ -140,6 +164,9 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 		    memcmp(&snapshot.framework, &after.framework, sizeof(after.framework)) ||
 		    memcmp(&snapshot.pmic_channel, &after.pmic_channel, sizeof(after.pmic_channel)))
 			return dev_err_probe(dev, -EIO, "ACPM descriptor changed while claiming mailbox\n");
+		ret = exynos7885_acpm_check_read_plan(&after);
+		if (ret)
+			return dev_err_probe(dev, ret, "offline PMIC read plan rejected\n");
 		/* Publish private driver state only after all validation succeeds. */
 		sram->initial_snapshot = after;
 		sram->pmic_channel = channel;
