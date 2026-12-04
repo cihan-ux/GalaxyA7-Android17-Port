@@ -164,3 +164,22 @@ consumed as a second reply. No physical backend, CPU/device barrier,
 actual IRQ acknowledgement or production binding is implemented. The
 next step requires independently validated firmware/clock/ownership
 evidence and a real transport adapter; mock success is not runtime proof.
+
+## Shared-RAM end-to-end regression
+
+All four previous workflows passed at 28ee49f4 (integrated Kbuild
+47385692088). The new tests/native/test_a7_acpm_end_to_end.c combines
+the actual descriptor decoder, read planner, TX event sink, synthetic
+firmware, single RX observer and acknowledgement logic against the same
+ordinary-RAM SRAM image. The fixture starts at ring index 3 and exercises
+70 successive transactions, including six-bit sequence rollover and
+a synthetic firmware error. The synthetic firmware reads the actual
+queued words rather than returning data directly from the plan. The test
+also checks timeout exactly at the deadline and unexpected identity:
+neither is acknowledged. Unrelated interrupt bits remain set.
+The mock firmware is not the Samsung binary and cannot prove that sequence
+reuse is safe on the real device. Ordering events are not actual barriers.
+This adds no production DTS, MMIO backend, regulator or flash image.
+The next meaningful hardware milestone is to establish the live A7 ACPM
+firmware geometry/ownership and board DTS prerequisites before binding
+an active transport. Do not infer those from additional mock success.
