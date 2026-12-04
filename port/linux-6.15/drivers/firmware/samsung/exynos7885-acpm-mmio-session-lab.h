@@ -25,5 +25,9 @@ int a7_acpm_mmio_session_init(struct a7_acpm_mmio_session *session,
 int a7_acpm_mmio_session_read(struct a7_acpm_mmio_session *session,
 	unsigned int type, unsigned int reg, unsigned int timeout_ms,
 	unsigned char *out);
+/* Internal batch interface: caller MUST hold session->lock throughout. */
+int a7_acpm_mmio_session_read_locked(struct a7_acpm_mmio_session *session,
+	unsigned int type, unsigned int reg, unsigned int timeout_ms,
+	unsigned char *out);
 void a7_acpm_mmio_session_close(struct a7_acpm_mmio_session *session);
 #endif
