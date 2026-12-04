@@ -255,3 +255,25 @@ CI compiles all three physical-stage objects independently but excludes
 them from the linked diagnostic archive. No live mapping, caller, boot
 artifact or physical execution was added. Physical IRQ ACK and lifetime/
 recovery integration remain unimplemented.
+
+## Isolated physical ACK proposal
+
+All six workflows at 6e16405 passed (RX object and host regression:
+47400766400). The new isolated ACK object revalidates the retained
+reply, descriptor, transaction generation, TX/RX indices, mask and
+pending bit. It shares the original deadline, advances only RX rear,
+reads back and checks the empty queue, then clears only channel 2.
+If a new single reply appears after clear, the historical reassert
+proposal preserves notification and faults the session. A successful
+completion publishes a reply decision only after a final idle sample
+and deadline check. A failure after a write is ambiguous and does not
+roll back or retry. Seven additional host fake-MMIO paths exercise
+success, firmware error, changed frame, deadline, generation mismatch,
+stuck clear and arrival during clear. Neither real barrier effectiveness
+nor asynchronous firmware ownership is proven by these tests.
+All four physical-stage objects remain isolated explicit compile
+targets, with no driver caller, no live execution or boot image.
+Multiple arrivals or unstable descriptor observations fault the session;
+recovery is not implemented. Next: review a single-owner transaction
+orchestrator, lifetime and teardown, then independently establish
+hardware ownership and board prerequisites before any enablement.
