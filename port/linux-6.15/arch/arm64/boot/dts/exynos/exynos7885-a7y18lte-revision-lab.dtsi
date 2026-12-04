@@ -22,3 +22,45 @@
 	clock-frequency = <400000>;
 	status = "disabled";
 };
+
+/*
+ * Factory A750FXXU5CVG1 rev03 confirms both physical resource windows.
+ * Keep separate resource owners and no active IRQ or PMIC binding.
+ */
+/ {
+	a7_acpm_mailbox: mailbox@11c40000 {
+		compatible = "samsung,exynos7885-acpm-mbox-prototype";
+		reg = <0x0 0x11c40000 0x1000>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	acpm-sram@2052000 {
+		compatible = "samsung,exynos7885-acpm-pmic-channel-probe";
+		reg = <0x0 0x02052000 0x1b000>;
+		mboxes = <&a7_acpm_mailbox 2>;
+		status = "disabled";
+	};
+};
+
+/*
+ * Factory four-cell timings: divider, fine drive, drive, sample.
+ * Modern dw_mmc-exynos implementation encodes sample, drive; divider
+ * separate for SDR/DDR, fixed to 1 for HS400. All factory fine drive
+ * fields below are zero. Do not infer electrical validation from this.
+ * No HS200/HS400 mode flags, power rails or CMDQ until hardware review.
+ */
+&mmc_0 {
+	status = "disabled";
+	non-removable;
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	card-detect-delay = <200>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 4>;
+	samsung,dw-mshc-ddr-timing = <2 4>;
+	samsung,dw-mshc-hs400-timing = <0 2>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd0_clk &sd0_cmd &sd0_rdqs
+		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
+};
