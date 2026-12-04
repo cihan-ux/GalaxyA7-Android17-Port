@@ -57,10 +57,36 @@ def assess(profile, vndk_versions, diagnostics=None):
         blockers.append('Image exceeds reported system partition size')
     elif (diagnostics or {}).get('physical_system_partition_source') != 'by-name SYSTEM + sysfs 512-byte sectors':
         blockers.append('Reported partition size lacks reviewed measurement provenance')
+    observed_levels = sorted({int(m['target_level']) for m in (diagnostics or {}).get('vintf', [])
+                              if m.get('root') == 'manifest' and isinstance(m.get('target_level'), str)
+                              and re.fullmatch(r'[0-9]{1,8}', m['target_level'])})
+    if not observed_levels:
+        observed_levels = profile.get('stock_manifest_target_levels_observed', [])
+    matrix_levels = profile.get('candidate_system_fcm_levels_observed', [])
+    missing_levels = sorted(set(observed_levels) - set(matrix_levels)) if matrix_levels else []
+    if missing_levels:
+        blockers.append('Observed stock manifest FCM level(s) ' + ', '.join(map(str, missing_levels))
+                        + ' absent from inspected candidate system FCM inventory; merged checkvintf required')
+    reference = profile.get('factory_system_reference', {})
+    reference_bytes = reference.get('capacity_bytes')
+    if (type(reference_bytes) is not int or reference_bytes <= 0
+            or reference.get('device_type') != 'MMC' or reference.get('block_bytes') != 512
+            or type(reference.get('block_count')) is not int
+            or reference['block_count'] * 512 != reference_bytes):
+        reference_bytes = None
+    factory_fit = None if reference_bytes is None else profile['image_bytes'] <= reference_bytes
+    if factory_fit is False:
+        blockers.append('Image exceeds stock firmware PIT reference capacity')
     blockers.extend(['Stock vendor HAL/VINTF/native-library compatibility unverified',
                      'VNDKLite handling and complete SELinux policy unverified',
                      'Boot and hardware not tested'])
     return {'blockers': blockers, 'flash_ready': False, 'gsi_variant': 'unresolved',
+            'factory_system_reference_bytes': reference_bytes,
+            'fits_factory_reference_before_reserved_space': factory_fit,
+            'factory_reference_remaining_bytes': None if reference_bytes is None else reference_bytes - profile['image_bytes'],
+            'observed_manifest_fcm_levels': observed_levels,
+            'candidate_system_fcm_levels': matrix_levels,
+            'manifest_levels_absent_from_candidate_system': missing_levels,
             'tuning_applied': False, 'image_exported': False}
 
 
