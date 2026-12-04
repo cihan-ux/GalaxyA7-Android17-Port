@@ -1,5 +1,7 @@
 """Pure-memory A7 ACPM read planner remains disconnected from hardware."""
 import sys
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +14,23 @@ class ReadPlanSafetyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = SRC.read_text()
         cls.header = HDR.read_text()
+
+    def test_native_read_plan_including_single_observation(self):
+        root = Path(__file__).resolve().parents[1]
+        base = SRC.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "read-plan"
+            build = subprocess.run([
+                "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I" + str(base), str(SRC),
+                str(base / "exynos7885-acpm-sram-abi-lab.c"),
+                str(base / "s2mpu08-a7-acpm-frame-lab.c"),
+                str(root / "tests/native/test_a7_acpm_read_plan.c"),
+                "-o", str(exe)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("one observation yields lifecycle and dequeue proposal", run.stdout)
 
     def test_original_offline_lifecycle(self):
         self.assertEqual(audit(self.source, self.header), [])
