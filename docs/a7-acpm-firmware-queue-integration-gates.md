@@ -111,3 +111,20 @@ POLL (486-487); do not assume release/reclaim is a valid recovery path.
 A runtime completion strategy remains unresolved. CI now runs the existing
 real mailbox Kbuild on PR changes and checks legacy polling source.
 No DTS enabled, no hardware transaction or ROM produced.
+
+## Kernel-side serialization and monotonic sampling budget
+
+The read-only post-claim idle observation and dry-run planner now execute
+under a Linux mutex. ktime_get_ns() measures elapsed time around the whole
+sampling and planning attempt; an elapsed time >=150 ms or backwards
+sample fails closed. 150 ms is a diagnostic acceptance budget, inspired
+by the legacy IPC_TIMEOUT value, not a proven modern transaction timeout
+and not a way to interrupt a stalled MMIO read. Any failed observation
+latches a local fault; a repeat in the same allocation returns without
+reading SRAM. The host harness tests deadline, regressed clock, unchanged
+output and balanced lock/unlock paths. It uses stub locks and clock; only
+Kbuild verifies the actual kernel APIs. This mutex does not synchronize
+firmware, and a failed probe releases its devres allocation, so no claim
+is made about persistent hardware quarantine across reprobe. No memory
+publication barrier, live polling loop, IRQ acknowledgement, send or
+regulator support is added. All device-tree research nodes remain disabled.
