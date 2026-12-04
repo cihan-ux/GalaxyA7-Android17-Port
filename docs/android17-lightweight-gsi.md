@@ -129,3 +129,31 @@ Raw EXT4 is an inspection candidate, not a selected flash format. The pinned ima
 Upstream references: https://source.android.com/docs/core/tests/vts/gsi ; https://source.android.com/docs/core/architecture/partitions/system-as-root ; https://android.googlesource.com/platform/packages/modules/Connectivity/+/5f020a5ab853acf2a5a3ece263de716987c3f0d0/bpf/loader/NetBpfLoad.cpp .
 
 Re-run the sanitized collector using a new output filename. Test coverage added for valid/ambiguous physical geometry and disabled BPF flags; actual handset and full regression execution pending.
+
+## First physical handset collector run (2026-12-04)
+
+Owner executed the updated collector on the attached SM-A750F. Sanitized
+evidence (not a boot test): arm64-v8a primary ABI, arm64 bionic, vendor lib64
+present, Treble enabled, VNDK29/VNDKLite, boot flash locked=0, verified boot
+state orange, enforcing SELinux, Linux 4.4.177-22371317. ARM64 is now the
+supported userspace candidate; Binder width is still unknown because
+CONFIG_ANDROID_BINDER_IPC_32BIT was not reported. BPF_SYSCALL, BPF_JIT,
+NET_CLS_BPF, NET_ACT_BPF and OVERLAY_FS are explicitly disabled. CGROUP_BPF
+and BPF_FS remain unknown, not disabled by inference.
+
+The live mount report shows /, /vendor and /odm as ext4 on device-mapper,
+without a separate /system mount. The false system_root_image property is
+not sufficient to infer non-SAR on Android 10; see
+https://source.android.com/docs/core/architecture/partitions/system-as-root .
+Confirm mount roots, backing physical partitions and boot handoff before
+selecting any Treble image suffix. The collector reported filesystem capacity
+3,954,089,984 bytes; the raw candidate is 2,400,296,960 bytes. These are not
+proof of partition fit. SYSTEM by-name sysfs probe failed; physical capacity
+remains null. Inspect the physical partition uevent PARTNAME and sysfs sector
+count read-only, or compare against the matching stock firmware PIT offline.
+A firmware PIT alone is reference geometry, not proof of the currently
+installed partition table.
+
+VINTF list was empty because the run omitted local manifest arguments; no
+claim that HAL manifests are absent. Repeat with the existing manifest and
+vendor-vintf directory. No phone modifications or new flash image produced.
