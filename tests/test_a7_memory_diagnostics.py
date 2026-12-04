@@ -55,3 +55,13 @@ class MemoryDiagnosticsTests(unittest.TestCase):
                 list_names(raw)
         self.assertEqual(list_names(b"#interrupt-cells\nmemory@80000000\n"),
                          ["#interrupt-cells", "memory@80000000"])
+
+    def test_large_a7_root_listing(self):
+        props, ls = fixture()
+        for i in range(180):
+            props[ROOT + "/peripheral-long-name@" + format(i, "x") + "/name"] = b"unused"
+        report = collect(props.get, ls)
+        self.assertEqual(report["declared_ram_bytes"], 0x3d500000)
+        self.assertFalse(report["boot_ready"])
+        with self.assertRaises(ValueError):
+            list_names(("\n".join("node" + str(i) for i in range(513)) + "\n").encode())
