@@ -11,7 +11,7 @@ import sys
 ROOT = "/proc/device-tree"
 MAX_PROPERTY = 4096
 MAX_NODES = 128
-NODE = re.compile(r"[A-Za-z0-9_,.+-]{1,80}(?:@[0-9A-Fa-fxX]{1,20})?")
+NODE = re.compile(r"#?[A-Za-z0-9_,.+-]{1,80}(?:@[0-9A-Fa-fxX,]{1,24})?")
 KNOWN_RESERVED = {"framebuffer", "dram_test", "modem_if", "cp_ram_logging",
                   "gnss_if", "sec_debug_magic", "tima_region", "seclog_mem",
                   "wifibt_if", "abox_rmem", "btabox_rmem", "crypto", "video_stream"}
@@ -41,7 +41,7 @@ def list_names(data):
         raise ValueError("node listing unavailable")
     names = data.decode("ascii").splitlines()
     if len(names) > MAX_NODES or len(set(names)) != len(names) or any(
-            not NODE.fullmatch(n) and n not in ("#address-cells", "#size-cells")
+            not NODE.fullmatch(n) or n in (".", "..")
             for n in names):
         raise ValueError("invalid node listing")
     return names
@@ -64,6 +64,8 @@ def describe(read, ls, path, a, s, kind):
             status = read(path + "/status")
             if status in (b"okay\0", b"ok\0", b"disabled\0", b"reserved\0"):
                 item["status"] = status[:-1].decode("ascii")
+        if kind == "memory" and read(path + "/device_type") != b"memory\0":
+            raise ValueError("unverified memory node type")
         if "reg" in props:
             item["ranges"] = ranges(read(path + "/reg"), a, s)
         elif "size" in props and kind != "memory":
@@ -142,6 +144,8 @@ def main():
     def read(path):
         return run("cat", path)
     def ls(path):
+        if not path.startswith(ROOT) or not re.fullmatch(r"/[A-Za-z0-9_@#.,+/-]+", path):
+            return None
         try:
             p = subprocess.run([args.adb, "-d", "exec-out", "ls", "-1", "'" + path + "'"],
                                capture_output=True, timeout=10)
