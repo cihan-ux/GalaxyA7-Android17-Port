@@ -81,6 +81,9 @@ static struct mbox_chan *mbox_request_channel(struct mbox_client *client, int in
 	if (request_error) return ERR_PTR(request_error);
 	if (mutate_on_claim == 1) ram[0x990] = 3; /* invalid channel ID */
 	if (mutate_on_claim == 2) ram[0x990 + 24 + 1] = 3; /* valid AP TX base 0x300 */
+	if (mutate_on_claim == 3) { ram[0x100] = 1; ram[0x104] = 1; } /* TX idle but advanced */
+	if (mutate_on_claim == 4) { ram[0x108] = 1; ram[0x10c] = 1; } /* RX idle but advanced */
+	if (mutate_on_claim == 5) ram[0x10c] = 1; /* RX became nonempty */
 	return &mailbox;
 }
 static int devm_add_action_or_reset(struct device *d, void (*action)(void *), void *arg)
@@ -127,6 +130,8 @@ int main(void)
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == 0);
 	assert(requests == 1 && node_puts == 1 && reads > 0 && saved_client->dev == &pdev.dev);
 	assert(saved_client == &((struct exynos7885_acpm_sram *)allocation)->client);
+	assert(((struct exynos7885_acpm_sram *)allocation)->pmic_channel == &mailbox);
+	assert(((struct exynos7885_acpm_sram *)allocation)->initial_snapshot.layout.qlen == 4);
 	cleanup(); assert(releases == 1);
 
 	fixture(); machine = false;
@@ -162,9 +167,18 @@ int main(void)
 	fixture(); mutate_on_claim = 2;
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -EIO);
 	cleanup(); assert(requests == 1 && releases == 1);
+	for (int mode = 3; mode <= 5; mode++) {
+		fixture(); mutate_on_claim = mode;
+		assert(exynos7885_acpm_sram_driver.probe(&pdev) == -EIO);
+		assert(requests == 1);
+		assert(!((struct exynos7885_acpm_sram *)allocation)->pmic_channel);
+		cleanup(); assert(releases == 1);
+	}
 	fixture(); node.compatible = "samsung,exynos7885-acpm-sram-probe";
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == 0);
-	assert(requests == 0); cleanup();
-	printf("PASS: actual A7 probe executes 13 acquisition/error/cleanup cases without hardware\n");
+	assert(requests == 0);
+	assert(!((struct exynos7885_acpm_sram *)allocation)->pmic_channel);
+	cleanup();
+	printf("PASS: actual A7 probe executes 16 acquisition/error/cleanup cases without hardware\n");
 	return 0;
 }
