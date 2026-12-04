@@ -168,6 +168,9 @@ int main(void)
 	fixture(); put_word(0x104, 1);
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -EBUSY);
 	assert(requests == 0); cleanup();
+	fixture(); put_word(0x990 + 68, 0);
+	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -EOPNOTSUPP);
+	assert(requests == 0); cleanup();
 	fixture(); request_error = -EPROBE_DEFER;
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -EPROBE_DEFER);
 	assert(requests == 1); cleanup(); assert(releases == 0);
@@ -192,6 +195,6 @@ int main(void)
 	assert(requests == 0);
 	assert(!((struct exynos7885_acpm_sram *)allocation)->pmic_channel);
 	cleanup();
-	printf("PASS: actual A7 probe executes 16 acquisition/error/cleanup cases without hardware\n");
+	printf("PASS: actual A7 probe executes 17 acquisition/error/cleanup cases without hardware\n");
 	return 0;
 }
