@@ -28,9 +28,10 @@ def audit(source, header):
     for required in (
         "first == second",
         "size_bytes != A7_ACPM_SRAM_BYTES",
-        "a7_same_bytes(first, second, A7_ACPM_INITDATA_OFFSET",
+        "a7_read_matching_words(read_word, source, A7_ACPM_INITDATA_OFFSET",
+        "words[i] != read_word(source, 1, offset + i * 4U)",
         "a7_acpm_validate_fw_prefix(",
-        "a7_same_bytes(first, second, offset, sizeof(*ch))",
+        "a7_read_matching_words(read_word, source, offset, words,",
         "ch->type != A7_ACPM_LEGACY_QUEUE_TYPE",
         "a7_acpm_validate_pmic_channel(",
         "result.layout.mlen != 16U",
@@ -39,11 +40,16 @@ def audit(source, header):
         "ch->ch.tx_base, queue_bytes",
         "array_offset, count * (unsigned int)sizeof(*ch)",
         "first != second || first >= qlen",
-        "a7_same_index(first, second, ch->ch.rx_rear",
-        "a7_same_index(first, second, ch->ch.rx_front",
-        "a7_same_index(first, second, ch->ch.tx_rear",
-        "a7_same_index(first, second, ch->ch.tx_front",
+        "a7_same_index(read_word, source, ch->ch.rx_rear",
+        "a7_same_index(read_word, source, ch->ch.rx_front",
+        "a7_same_index(read_word, source, ch->ch.tx_rear",
+        "a7_same_index(read_word, source, ch->ch.tx_front",
         "*out = result",
+        "!a7_same_geometry(expected, before)",
+        "if (idle_only ||",
+        "!a7_equal_bytes(before, &after, sizeof(after))",
+        "offset > size_bytes - sizeof(result.frame)",
+        "a7_read_matching_words(read_word, source, offset, result.frame, 4U)",
     ):
         if required not in code:
             errors.append("required fail-closed guard missing: " + required)

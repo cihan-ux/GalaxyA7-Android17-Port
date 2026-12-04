@@ -1,0 +1,65 @@
+name: A7 first kernel userspace (RAM-only, NOT FLASHABLE)
+'on':
+  pull_request:
+    paths:
+      - '.github/workflows/a7-first-userspace.yml'
+      - 'port/linux-6.15/first-boot/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  first-userspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install cross compiler and archive inspection tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user cpio
+      - name: Compile static ARM64 PID 1 and smoke-test without mounts
+        run: |
+          set -euo pipefail
+          mkdir -p first-userspace
+          aarch64-linux-gnu-gcc -static -Os -Wall -Wextra -Werror \
+            port/linux-6.15/first-boot/init.c -o first-userspace/init-aarch64
+          aarch64-linux-gnu-strip first-userspace/init-aarch64
+          readelf -h first-userspace/init-aarch64 | grep 'Machine:.*AArch64'
+          ! readelf -l first-userspace/init-aarch64 | grep -q INTERP
+          test "$(qemu-aarch64 first-userspace/init-aarch64 --self-test)" = A7_FIRST_USERSPACE_SELFTEST
+          if qemu-aarch64 first-userspace/init-aarch64; then
+            echo 'PID other than 1 unexpectedly accepted' >&2
+            exit 1
+          fi
+      - name: Build deterministic initramfs using pinned kernel archive generator
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 \
+            https://raw.githubusercontent.com/Mollomm1/linux-exynos7885/c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c/usr/gen_init_cpio.c \
+            -o first-userspace/gen_init_cpio.c
+          cc -O2 first-userspace/gen_init_cpio.c -o first-userspace/gen_init_cpio
+          cp port/linux-6.15/first-boot/initramfs.list first-userspace/
+          cd first-userspace
+          ./gen_init_cpio -t 0 initramfs.list > first-userspace.cpio
+          ./gen_init_cpio -t 0 initramfs.list > repeat.cpio
+          cmp first-userspace.cpio repeat.cpio
+          gzip -n -9 -c first-userspace.cpio > first-userspace.cpio.gz
+          cpio -it < first-userspace.cpio | sort > archive-list.txt
+          printf '%s\n' dev dev/console dev/null init proc sys | sort > expected.txt
+          diff -u expected.txt archive-list.txt
+          sha256sum init-aarch64 first-userspace.cpio.gz > sha256.txt
+          cat sha256.txt
+      - name: Preserve RAM-only research payload (no boot image)
+        uses: actions/upload-artifact@v4
+        with:
+          name: A7-first-userspace-RAM-only-NOT-FLASHABLE
+          path: |
+            first-userspace/first-userspace.cpio.gz
+            first-userspace/archive-list.txt
+            first-userspace/sha256.txt
+          retention-days: 7
+      - name: State hardware limitations
+        run: |
+          echo 'Only static init and cpio built; QEMU user-mode tests do not boot a kernel. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* SM-A750F ACPM SRAM resource from the pinned Exynos7885 Android 11 DTS. */
+#include "exynos7885-a7y18lte.dts"
+
+/ {
+	acpm-sram@2052000 {
+		compatible = "samsung,exynos7885-acpm-sram-probe";
+		reg = <0x0 0x02052000 0x1b000>;
+		status = "disabled";
+	};
+};

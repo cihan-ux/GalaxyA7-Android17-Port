@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* A7 EUR OPEN rev03 (3..255); NOT a bootable board DTB. */
+#include "exynos7885-a7y18lte-revision-lab.dtsi"
+
+/ {
+	model = "Samsung Galaxy A7 (2018) SM-A750F rev03 (research-only)";
+	/* Historical selector evidence; no claim about physical handset revision. */
+	model_info-chip = <7885>;
+	model_info-hw_rev = <3>;
+	model_info-hw_rev_end = <255>;
+};
+
+&i2c_4 {
+	touchscreen@50 {
+		compatible = "imagis,ist40xx-ts";
+		reg = <0x50>;
+		status = "disabled";
+	};
+};

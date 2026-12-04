@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "candidate_sha256": "b200c87fa58aaa24bb1299b0e3c624a0a7421d9b86872f2476722f95f67c9df0",
+  "filesystem_integrity": "e2fsck -fn passed",
+  "dimensions": {
+    "block_size": 4096,
+    "filesystem_bytes": 2362335232,
+    "image_bytes": 2400296960
+  },
+  "android_release": "17",
+  "sdk": 37,
+  "init_elf": "AArch64 ELF64",
+  "image_abi_list": "arm64-v8a,armeabi-v7a,armeabi",
+  "vndk_packages": [
+    31,
+    32,
+    33,
+    34
+  ],
+  "blockers": [
+    "Android 17 reviewed NetBpfLoad requires >=5.10; stock kernel is 4.4.177-22371317",
+    "Image has no reviewed VNDK 29 package",
+    "GSI userspace/Binder/root-layout combination unresolved",
+    "Exact physical system partition size unknown; df is filesystem capacity only",
+    "Stock vendor HAL/VINTF/native-library compatibility unverified",
+    "VNDKLite handling and complete SELinux policy unverified",
+    "Boot and hardware not tested"
+  ],
+  "flash_ready": false,
+  "gsi_variant": "unresolved",
+  "tuning_applied": false,
+  "image_exported": false
+}

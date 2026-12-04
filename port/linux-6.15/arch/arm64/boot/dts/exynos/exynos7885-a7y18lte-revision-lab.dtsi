@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * A7 revision-specific board mapping, compiler-only research.
+ * Source: exynos7885-dev/kernel_samsung_exynos7885 at
+ * 6020dfa8315134187f07ca903c9d2ed7ee0256f5.
+ * Modern SoC: Mollomm1/linux-exynos7885 at c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c.
+ * No memory map, bootargs, power rail enablement or physical validation.
+ */
+#include "exynos7885-a7y18lte.dts"
+
+&oscclk {
+	clock-frequency = <26000000>;
+};
+
+/* Legacy serial_2 at 0x13820000 is UART logging. No console enabled. */
+&serial_2 {
+	status = "disabled";
+};
+
+/* Legacy touchscreen bus at 0x13870000. Power and driver not validated. */
+&i2c_4 {
+	clock-frequency = <400000>;
+	status = "disabled";
+};
+
+/*
+ * Factory A750FXXU5CVG1 rev03 confirms both physical resource windows.
+ * Keep separate resource owners and no active IRQ or PMIC binding.
+ */
+/ {
+	a7_acpm_mailbox: mailbox@11c40000 {
+		compatible = "samsung,exynos7885-acpm-mbox-prototype";
+		reg = <0x0 0x11c40000 0x1000>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	acpm-sram@2052000 {
+		compatible = "samsung,exynos7885-acpm-pmic-channel-probe";
+		reg = <0x0 0x02052000 0x1b000>;
+		mboxes = <&a7_acpm_mailbox 2>;
+		status = "disabled";
+	};
+};
+
+/*
+ * Factory four-cell timings: divider, fine drive, drive, sample.
+ * Modern dw_mmc-exynos implementation encodes sample, drive; divider
+ * separate for SDR/DDR, fixed to 1 for HS400. All factory fine drive
+ * fields below are zero. Do not infer electrical validation from this.
+ * No HS200/HS400 mode flags, power rails or CMDQ until hardware review.
+ */
+&mmc_0 {
+	status = "disabled";
+	non-removable;
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	card-detect-delay = <200>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 4>;
+	samsung,dw-mshc-ddr-timing = <2 4>;
+	samsung,dw-mshc-hs400-timing = <0 2>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd0_clk &sd0_cmd &sd0_rdqs
+		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
+};
