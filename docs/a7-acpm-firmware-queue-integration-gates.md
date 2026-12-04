@@ -86,3 +86,28 @@ not evidence that real firmware always responds this way. The caller must
 serialize access with a real kernel lock and obtain actual publication,
 ordering, IRQ and dequeue evidence. No such transport or recovery is
 implemented, and no new DTS or power control is enabled.
+
+## Source-backed polling-only mailbox acquisition
+
+The ownership-model tests and five-object Kbuild passed in
+https://github.com/cihan-ux/GalaxyA7-Android17-Port/actions/runs/47380812061 .
+The exact legacy acpm_ipc.h and acpm_ipc.c were inspected at
+6020dfa8315134187f07ca903c9d2ed7ee0256f5. Header offsets: INTMR1=0x24,
+INTSR1=0x28, INTCR1=0x20. acpm_ipc_set_ch_mode sets the low channel
+mask bit for polling (lines 246-249); polling waits on the low channel
+status bit (611-612); check_response clears INTCR1 after rear equals
+front, then rereads front and regenerates INTGR1 if new data appeared
+(363-370). These are source semantics, not a live register trace.
+The new startup callback accepts only channel 2, an ACK-aware client,
+an already-masked polling bit and no pending channel status. It never
+sets or clears a register. The SRAM probe rejects nonpolling descriptors
+before claiming the mailbox. These are intentionally restrictive and may
+refuse all real hardware until boot firmware ownership is verified.
+No interrupt clear or reassert is implemented. The pinned modern
+mailbox.c uses client ACK fallback when neither hardware IRQ nor polling
+TX done is configured (registration lines 520-525); mbox_client_txdone
+advances its software queue, not firmware (195-203). Free changes ACK to
+POLL (486-487); do not assume release/reclaim is a valid recovery path.
+A runtime completion strategy remains unresolved. CI now runs the existing
+real mailbox Kbuild on PR changes and checks legacy polling source.
+No DTS enabled, no hardware transaction or ROM produced.
