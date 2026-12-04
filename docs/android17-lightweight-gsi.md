@@ -157,3 +157,41 @@ installed partition table.
 VINTF list was empty because the run omitted local manifest arguments; no
 claim that HAL manifests are absent. Repeat with the existing manifest and
 vendor-vintf directory. No phone modifications or new flash image produced.
+
+## Stock PIT and vendor manifest checkpoint (2026-12-04)
+
+Owner extracted A7Y18LTE_EUR_OPEN.pit from matching A750FXXU5CVG1 CSC.
+SYSTEM: entry 23, MMC device type 2, identifier 20, start 425984,
+7995392 sectors at 512 bytes = 4093640704 bytes (3.8125 GiB).
+The live alias resolves to mmcblk0p20, but sysfs and /proc/partitions
+return permission denied. Factory geometry is a reference, not a live
+measurement. The pinned raw image (2400296960 bytes) leaves 1693343744
+bytes nominally before AVB/footer/reserved-space requirements. No resize
+or repartition is indicated by this evidence. Live capacity stays null.
+
+The live config also reports ARM64 4K pages, 39-bit VA, HAVE_BPF_JIT=y,
+HAVE_EBPF_JIT=y, SECCOMP_FILTER=y. BPF_SYSCALL and BPF_JIT remain disabled.
+Architecture support is not a functioning BPF implementation.
+
+The sanitized v3 report contains one manifest with target-level 1.
+Other files have unspecified levels. This is not a merged manifest.
+The previously inspected pinned image contains system FCM files 7, 8,
+202404, 202504, 202604 and an unnumbered device matrix
+(see android17-prebuilt-gsi-assessment.md). Level 1 is absent from that
+system inventory; other partition matrices and the actual merged
+checkvintf result have not been checked. AOSP FCM lifecycle and match
+rules: https://source.android.com/docs/core/architecture/vintf/fcm and
+https://source.android.com/docs/core/architecture/vintf/match-rules .
+Do not raise target-level to silence validation.
+
+Representative advertised stock HALs: audio/effect 2.0, graphics composer
+2.1, allocator/mapper 2.0, camera provider 2.5 and Samsung provider 3.0,
+Wi-Fi 1.3, supplicant 1.2, hostapd 1.1, Bluetooth 1.0, GNSS 2.0,
+fingerprint 2.1, sensors 1.0, keymaster 3.0, OMX 1.0. Radio entries with
+empty version lists need fqname-aware parsing; do not infer missing HALs.
+These advertisements are not runtime hardware functionality tests.
+
+The preparation report now explicitly distinguishes PIT reference fit
+from physical fit and flags absent observed manifest levels against the
+reviewed system matrix inventory. Added regression cases for both.
+No GSI variant selected, no image exported, no device writes.
