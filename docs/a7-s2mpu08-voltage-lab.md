@@ -25,3 +25,22 @@ The legacy `enum S2MPU08_regulators` skips disabled LDO15–LDO32 definitions, s
 Modern Linux 6.15 does not have the inspected legacy **S2MPU08 MFD core, ACPM message protocol or S2MPU08 register driver**, and the checked SoC DTS does not define legacy `speedy@11ce0000`. The Samsung historical driver has a **rev0 LDO35/LDO36 coupled workaround** with special register sequences. The lab deliberately performs **no reads or writes** so it cannot inadvertently control phone power or produce a falsely flashable result.
 
 Next: establish correct ACPM/SPEEDY transport and modern regulator/IRQ APIs, then implement the revision-specific guarded write sequence and test *without any hardware flash*. **Do not copy register layouts from S2MPU02/05, assume fixed voltages, or touch the working Android 11 phone.**
+
+## Read-only regulator state adapter
+
+Pinned legacy s2mpu08_core.c reads TOP register PMICID 0x00 as the
+full revision byte; PCB revision is unrelated. The old s2m_is_enabled_regmap
+uses LDO35 EXT_CTRL bit 3 at PMIC 0xff for PMIC rev0, or LDO36_CTRL
+0x50 enable bits and SEQ44 0x75 high nibble when EXT bit 3 is clear.
+The new read-state header implements that query and board-bounded
+selector decoding behind a byte-read callback. Two equal decoded samples
+are required; errors and out-of-range values do not publish state.
+This is not atomic hardware observation. The separate Linux regulator
+adapter implements get_voltage_sel and is_enabled under a caller-owned
+context mutex. It is not registered, has no live transport, and cannot
+change power. Existing pure voltage descriptors remain unchanged.
+The native C test covers 128 rev0 state combinations and read failures.
+The dedicated CI compiles both actual Linux 6.15 AArch64 objects without
+adding either to the kernel's registered drivers. The rev0 coupled
+enable/disable sequence, real ACPM backend and IRQ integration remain
+unimplemented; no new device node is enabled.
