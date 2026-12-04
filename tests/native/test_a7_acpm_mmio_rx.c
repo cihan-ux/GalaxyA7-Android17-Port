@@ -15,10 +15,12 @@ static u64 clock_ns;
 static unsigned int mask, inject, sleeps, fail_alloc;
 static unsigned int ack_writes, clear_writes, reassert_writes, arrival, stuck_clear;
 static unsigned int actual_tx, actual_doorbells, fw_error;
+static unsigned int rail_mode, fail_read, changed_read;
 struct mutex { unsigned int held; };
 static void mutex_init(struct mutex *m) { m->held = 0; }
 static void mutex_lock(struct mutex *m) { assert(!m->held); m->held = 1; }
 static void mutex_unlock(struct mutex *m) { assert(m->held); m->held = 0; }
+#define lockdep_assert_held(m) assert((m)->held)
 
 static unsigned int readl(const void *ptr)
 {
@@ -49,8 +51,22 @@ static void usleep_range(unsigned int min, unsigned int max)
 	(void)max;
 	sleeps++;
 	clock_ns += 1000000ULL;
-	if (inject && sleeps == 1U)
-		firmware_reply(&fake, fw_error, 0x55, inject == 2U ? 1U : 0U);
+	if (inject && sleeps == 1U) {
+		unsigned int value = 0x55;
+		if (rail_mode) {
+			unsigned int word = get(&fake, 0, TX_BASE + 16U * get(&fake, 0, TX_REAR));
+			switch (word & 0xffffU) {
+			case 0x0000: value = 0; break;
+			case 0x012d: value = 0xca; break;
+			case 0x014f: value = actual_doorbells == changed_read ? 47U : 48U; break;
+			case 0x0150: value = 0xc0; break;
+			case 0x0175: case 0x01ff: value = 0; break;
+			default: assert(0);
+			}
+		}
+		firmware_reply(&fake, actual_doorbells == fail_read && fail_read ? 2U : fw_error,
+			value, inject == 2U ? 1U : 0U);
+	}
 }
 
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.c"
@@ -64,6 +80,7 @@ static void writel(unsigned int value, void *ptr)
 	if (p == base + 0x08U) {
 		assert(value == 0x40000U && fake.tx_stage == 5U);
 		actual_doorbells++;
+		sleeps = 0;
 		fake.tx_stage = 8U;
 		fake.notifications++;
 		return;
@@ -113,6 +130,7 @@ static void writel(unsigned int value, void *ptr)
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.c"
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.c"
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-session-lab.c"
+#include "s2mpu08-a7-mmio-query-lab.h"
 
 static void setup(struct a7_acpm_read_owner *owner,
 		  struct a7_acpm_mmio_tx *tx, struct a7_acpm_mmio_notify *notify)
@@ -129,6 +147,7 @@ static void setup(struct a7_acpm_read_owner *owner,
 	inject = sleeps = fail_alloc = 0;
 	ack_writes = clear_writes = reassert_writes = arrival = stuck_clear = 0;
 	actual_tx = actual_doorbells = fw_error = 0;
+	rail_mode = fail_read = changed_read = 0;
 }
 
 static void test_ack(void)
@@ -187,6 +206,7 @@ static void session_fixture(struct a7_acpm_mmio_session *session)
 	sleeps = fail_alloc = fw_error = 0;
 	ack_writes = clear_writes = reassert_writes = arrival = stuck_clear = 0;
 	actual_tx = actual_doorbells = 0;
+	rail_mode = fail_read = changed_read = 0;
 	assert(!a7_acpm_mmio_session_init(session, fake.ram, mailbox_regs, &fake.geometry));
 }
 
@@ -236,6 +256,44 @@ static void test_session(void)
 	puts("PASS: 70 full MMIO session transactions, six sticky failures and close");
 }
 
+static void test_rail_query(void)
+{
+	struct a7_acpm_mmio_session s;
+	struct s2mpu08_a7_state state;
+	unsigned int n;
+
+	session_fixture(&s);
+	rail_mode = 1;
+	assert(!s2mpu08_a7_mmio_state(&s, 2, 20, &state));
+	assert(state.revision == 0 && state.selector == 10 && state.enabled);
+	assert(!s2mpu08_a7_mmio_state(&s, 35, 20, &state));
+	assert(state.revision == 0 && state.selector == 48 && state.enabled);
+	assert(actual_doorbells == 14 && !s.lock.held && !s.fault);
+	assert(s2mpu08_a7_mmio_state(&s, 36, 20, &state) == -EINVAL);
+	assert(actual_doorbells == 14);
+	a7_acpm_mmio_session_close(&s);
+	assert(s2mpu08_a7_mmio_state(&s, 35, 20, &state) < 0);
+
+	session_fixture(&s);
+	rail_mode = 1;
+	fail_read = 3;
+	state = (struct s2mpu08_a7_state){99, 99, 99};
+	assert(s2mpu08_a7_mmio_state(&s, 35, 20, &state) < 0);
+	assert(s.fault && state.selector == 99 && actual_doorbells == 3);
+	n = actual_doorbells;
+	assert(s2mpu08_a7_mmio_state(&s, 2, 20, &state) < 0);
+	assert(actual_doorbells == n);
+	a7_acpm_mmio_session_close(&s);
+
+	session_fixture(&s);
+	rail_mode = 1;
+	changed_read = 7;
+	assert(s2mpu08_a7_mmio_state(&s, 35, 20, &state) < 0);
+	assert(s.fault && state.selector == 99 && actual_doorbells == 10);
+	a7_acpm_mmio_session_close(&s);
+	puts("PASS: MMIO-backed rail query, fourteen reads and fail-closed samples");
+}
+
 int main(void)
 {
 	struct a7_acpm_read_owner owner;
@@ -278,5 +336,6 @@ int main(void)
 	puts("PASS: eight actual RX polling paths with fake MMIO; no dequeue");
 	test_ack();
 	test_session();
+	test_rail_query();
 	return 0;
 }
