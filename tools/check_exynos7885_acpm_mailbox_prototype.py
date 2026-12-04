@@ -108,7 +108,7 @@ def audit(proto, old, modern, kconfig, makefile, old_ipc_impl):
     ):
         if guard not in proto:
             problems.append("Read-only polling startup guard missing: " + guard)
-    if re.search(r"\\b(?:mbox_chan_txdone|mbox_client_txdone|request_irq|devm_request_irq)\\s*\\(", proto):
+    if re.search(r"\b(?:mbox_chan_txdone|mbox_client_txdone|request_irq|devm_request_irq)\s*\(", proto):
         problems.append("Do not report completion or register IRQ before firmware validation")
     return problems
 
