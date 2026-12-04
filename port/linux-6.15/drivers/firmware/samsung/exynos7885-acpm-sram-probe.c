@@ -102,7 +102,7 @@ static unsigned int exynos7885_acpm_read_word(void *source,
 static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 {
 	struct a7_acpm_descriptor_snapshot snapshot;
-	struct a7_acpm_descriptor_snapshot after;
+	struct a7_acpm_rx_observation observation;
 	struct device *dev = &pdev->dev;
 	struct exynos7885_acpm_sram *sram;
 	struct mbox_chan *channel;
@@ -159,18 +159,17 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 			return ret;
 
 		/* No writes: fail if firmware geometry or the idle observation changed. */
-		if (a7_acpm_read_pmic_descriptor(exynos7885_acpm_read_word, sram,
-				A7_ACPM_SRAM_BYTES, &after) ||
-		    !exynos7885_acpm_queues_empty(&after) ||
-		    !exynos7885_acpm_same_indices(&snapshot, &after) ||
-		    memcmp(&snapshot.framework, &after.framework, sizeof(after.framework)) ||
-		    memcmp(&snapshot.pmic_channel, &after.pmic_channel, sizeof(after.pmic_channel)))
+		if (a7_acpm_read_single_rx(exynos7885_acpm_read_word, sram,
+				A7_ACPM_SRAM_BYTES, &snapshot, 1U, &observation) ||
+		    observation.has_frame ||
+		    !exynos7885_acpm_queues_empty(&observation.snapshot) ||
+		    !exynos7885_acpm_same_indices(&snapshot, &observation.snapshot))
 			return dev_err_probe(dev, -EIO, "ACPM descriptor changed while claiming mailbox\n");
-		ret = exynos7885_acpm_check_read_plan(&after);
+		ret = exynos7885_acpm_check_read_plan(&observation.snapshot);
 		if (ret)
 			return dev_err_probe(dev, ret, "offline PMIC read plan rejected\n");
 		/* Publish private driver state only after all validation succeeds. */
-		sram->initial_snapshot = after;
+		sram->initial_snapshot = observation.snapshot;
 		sram->pmic_channel = channel;
 		dev_info(dev, "ACPM PMIC mailbox claimed; no transaction submitted\n");
 	}
