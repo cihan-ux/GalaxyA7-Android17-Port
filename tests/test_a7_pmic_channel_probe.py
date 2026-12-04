@@ -35,7 +35,7 @@ class PmicChannelProbeTests(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             run = subprocess.run([str(binary)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-            self.assertIn('16 acquisition/error/cleanup cases', run.stdout)
+            self.assertIn('17 acquisition/error/cleanup cases', run.stdout)
 
 
 if __name__ == '__main__':
