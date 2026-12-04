@@ -6,6 +6,8 @@
 #include <linux/io.h>
 #include <linux/ioport.h>
 #include <linux/mailbox_client.h>
+#include <linux/ktime.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
@@ -15,10 +17,14 @@
 #include "exynos7885-acpm-read-plan-lab.h"
 
 #define EXYNOS7885_ACPM_SRAM_START 0x02052000
+/* Diagnostic sampling budget only, not a live firmware timeout. */
+#define EXYNOS7885_ACPM_SAMPLE_BUDGET_NS (150ULL * 1000000ULL)
 
 struct exynos7885_acpm_sram {
 	void __iomem *base;
 	struct mbox_client client;
+	struct mutex observation_lock;
+	bool observation_fault;
 	struct mbox_chan *pmic_channel;
 	struct a7_acpm_descriptor_snapshot initial_snapshot;
 };
@@ -99,10 +105,52 @@ static unsigned int exynos7885_acpm_read_word(void *source,
 	return readl(sram->base + offset);
 }
 
+/*
+ * Sleepable AP-side serialization and a real monotonic elapsed-time check.
+ * This bounds acceptance of a sampling attempt, not individual bus reads.
+ * No firmware transaction is submitted. The lock cannot serialize APM.
+ * Keep faults sticky for this driver allocation; no retry/recovery API.
+ */
+static int exynos7885_acpm_check_idle_locked(
+			struct exynos7885_acpm_sram *sram,
+			const struct a7_acpm_descriptor_snapshot *expected,
+			struct a7_acpm_descriptor_snapshot *out)
+{
+	struct a7_acpm_rx_observation observation;
+	u64 start, end;
+	int ret = -EIO;
+
+	mutex_lock(&sram->observation_lock);
+	if (sram->observation_fault)
+		goto unlock;
+	start = ktime_get_ns();
+	if (a7_acpm_read_single_rx(exynos7885_acpm_read_word, sram,
+			A7_ACPM_SRAM_BYTES, expected, 1U, &observation) ||
+	    observation.has_frame ||
+	    !exynos7885_acpm_queues_empty(&observation.snapshot) ||
+	    !exynos7885_acpm_same_indices(expected, &observation.snapshot))
+		goto fault;
+	ret = exynos7885_acpm_check_read_plan(&observation.snapshot);
+	if (ret)
+		goto fault;
+	end = ktime_get_ns();
+	if (end < start || end - start >= EXYNOS7885_ACPM_SAMPLE_BUDGET_NS) {
+		ret = -ETIMEDOUT;
+		goto fault;
+	}
+	*out = observation.snapshot;
+	goto unlock;
+fault:
+	sram->observation_fault = true;
+unlock:
+	mutex_unlock(&sram->observation_lock);
+	return ret;
+}
+
 static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 {
 	struct a7_acpm_descriptor_snapshot snapshot;
-	struct a7_acpm_rx_observation observation;
+	struct a7_acpm_descriptor_snapshot after;
 	struct device *dev = &pdev->dev;
 	struct exynos7885_acpm_sram *sram;
 	struct mbox_chan *channel;
@@ -130,6 +178,7 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 	sram = devm_kzalloc(dev, sizeof(*sram), GFP_KERNEL);
 	if (!sram)
 		return -ENOMEM;
+	mutex_init(&sram->observation_lock);
 
 	/* Reserve only the SRAM resource. Leave the mailbox with its owner. */
 	sram->base = devm_ioremap_resource(dev, res);
@@ -159,17 +208,11 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 			return ret;
 
 		/* No writes: fail if firmware geometry or the idle observation changed. */
-		if (a7_acpm_read_single_rx(exynos7885_acpm_read_word, sram,
-				A7_ACPM_SRAM_BYTES, &snapshot, 1U, &observation) ||
-		    observation.has_frame ||
-		    !exynos7885_acpm_queues_empty(&observation.snapshot) ||
-		    !exynos7885_acpm_same_indices(&snapshot, &observation.snapshot))
-			return dev_err_probe(dev, -EIO, "ACPM descriptor changed while claiming mailbox\n");
-		ret = exynos7885_acpm_check_read_plan(&observation.snapshot);
+		ret = exynos7885_acpm_check_idle_locked(sram, &snapshot, &after);
 		if (ret)
-			return dev_err_probe(dev, ret, "offline PMIC read plan rejected\n");
+			return dev_err_probe(dev, ret, "ACPM idle observation or planning failed\n");
 		/* Publish private driver state only after all validation succeeds. */
-		sram->initial_snapshot = observation.snapshot;
+		sram->initial_snapshot = after;
 		sram->pmic_channel = channel;
 		dev_info(dev, "ACPM PMIC mailbox claimed; no transaction submitted\n");
 	}
