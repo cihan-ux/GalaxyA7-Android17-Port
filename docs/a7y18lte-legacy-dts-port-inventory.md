@@ -45,3 +45,31 @@ The separately triggered [Linux 6.15 A8 DTB CI build](https://github.com/cihan-u
 6. **Safety:** keep all outputs research-only and non-flashable until a full model-matched backup/recovery plan and explicit device-test approval exists.
 
 **Next valuable source change:** begin a mechanically checkable mapping of legacy A7 revisions to the modern SoC node set, marking *unknown/unsupported* rather than inventing missing regulators, GPIO or memory ranges. A minimal proof-of-syntax A7 DTS, if written, must not be presented as a bootable kernel or ROM.
+
+## Three revision-specific Linux 6.15 lab trees (2026-12-04)
+
+The pinned historical revision sources were reopened. Selectors are 0..0,
+1..2 and 3..255, not the misleading model strings in rev01 and rev03.
+The common historical source enables UART2 (0x13820000, logging) and
+I2C4 (0x13870000, 400 kHz). Modern SoC source contains both controllers,
+including uart2_bus and i2c4_bus pinctrl. All three old GPIO sleep files
+name gpp4-0 and gpp4-1 as TSP I2C pins. Rev00 explicitly enables
+sec,sec_ts at 0x48; the others enable inherited imagis,ist40xx-ts at 0x50.
+The common 26 MHz oscillator value is source-backed. The historical
+touch rail is named tsp_ldo_en, nominal 1.8 V and gpg2-1; this is not
+a verified electrical measurement, so it is deliberately omitted.
+
+Three separate rev00/01/03 lab DTS files now use a shared revision
+include, the A7 identity scaffold and modern SoC labels. They contain
+historical selector properties and disabled touchscreen nodes; I2C4,
+UART2 and inherited MMC0 remain disabled. No legacy bootargs, memory,
+regulator, pinmux override, display, fingerprint or camera nodes are
+copied. The dedicated CI compiles all three DTBs and verifies their
+properties with fdtget against the pinned historical source. These
+are not the production DTBH payloads and must not be packaged or flashed.
+Legacy common source declares memory at 0x80000000 size 0x3d500000 and
+0xc0000000 size 0x40000000, with zero-sized placeholders above 4 GiB.
+This static source is not evidence of the actual 4 GB handset RAM
+layout; bootloader-populated memory and all carveouts remain unresolved.
+Prior shared-RAM end-to-end native regression passed (47388296791);
+its full ARM64 build was still running at the time of this checkpoint.
