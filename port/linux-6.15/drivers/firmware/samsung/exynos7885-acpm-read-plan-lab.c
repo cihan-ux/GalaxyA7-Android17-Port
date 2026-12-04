@@ -437,6 +437,7 @@ int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
 		return A7_ACPM_READ_PLAN_ERROR;
 	next.generation++;
 	next.depth = channel->ch.q_len;
+	next.initial_rx_rear = rx_rear;
 	next.phase = A7_ACPM_OWNER_PREPARED;
 	*owner = next;
 	return 0;
@@ -463,7 +464,7 @@ int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
 	    owner->generation != generation)
 		return A7_ACPM_READ_PLAN_ERROR;
 	if (count != owner->depth || count < 2 || rear >= count || front >= count ||
-	    !ring || (rear != front && (rear + 1U) % count != front))
+	    rear != owner->initial_rx_rear || !ring || (rear != front && (rear + 1U) % count != front))
 		goto fault;
 	ret = a7_acpm_advance_read_with_decision(&owner->life, &owner->plan,
 		ring, count, rear, front, now, &owner->reply, &has);
