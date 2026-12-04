@@ -33,6 +33,7 @@ struct platform_driver {
 };
 
 static unsigned char ram[0x1b000];
+static unsigned char before_ram[sizeof(ram)];
 static struct resource resource;
 static struct device_node provider;
 static struct mbox_chan mailbox;
@@ -127,11 +128,23 @@ int main(void)
 	struct device_node node = { "samsung,exynos7885-acpm-pmic-channel-probe" };
 	struct platform_device pdev = { .dev = { .of_node = &node } };
 	fixture();
+	memcpy(before_ram, ram, sizeof(ram));
 	assert(exynos7885_acpm_sram_driver.probe(&pdev) == 0);
+	assert(memcmp(before_ram, ram, sizeof(ram)) == 0);
 	assert(requests == 1 && node_puts == 1 && reads > 0 && saved_client->dev == &pdev.dev);
 	assert(saved_client == &((struct exynos7885_acpm_sram *)allocation)->client);
 	assert(((struct exynos7885_acpm_sram *)allocation)->pmic_channel == &mailbox);
 	assert(((struct exynos7885_acpm_sram *)allocation)->initial_snapshot.layout.qlen == 4);
+	{
+		struct a7_acpm_descriptor_snapshot bad =
+			((struct exynos7885_acpm_sram *)allocation)->initial_snapshot;
+		assert(exynos7885_acpm_check_read_plan(&bad) == 0);
+		bad.ap_tx_front = bad.layout.qlen;
+		assert(exynos7885_acpm_check_read_plan(&bad) == -EIO);
+		bad.ap_tx_front = 1; bad.ap_tx_rear = 2;
+		assert(exynos7885_acpm_check_read_plan(&bad) == -EIO);
+		assert(memcmp(before_ram, ram, sizeof(ram)) == 0);
+	}
 	cleanup(); assert(releases == 1);
 
 	fixture(); machine = false;
