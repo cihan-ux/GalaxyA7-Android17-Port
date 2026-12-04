@@ -186,6 +186,7 @@ struct a7_acpm_read_owner {
 	unsigned int phase;
 	unsigned int generation;
 	unsigned int depth;
+	unsigned int initial_rx_rear;
 	struct a7_acpm_read_lifecycle life;
 	struct a7_acpm_read_plan plan;
 	struct a7_acpm_reply_decision reply;
