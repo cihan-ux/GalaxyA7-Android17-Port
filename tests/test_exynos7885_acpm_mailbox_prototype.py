@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from check_exynos7885_acpm_mailbox_prototype import audit, SOURCE
 
-OLD = "#define INTGR0 0x0008\n#define INTGR1 0x001C\n#define INTMR0 0x0010\n#define INTMR1 0x0024\n"
+OLD = "#define INTGR0 0x0008\n#define INTGR1 0x001C\n#define INTMR0 0x0010\n#define INTMR1 0x0024\n#define INTSR1 0x0028\n"
 NEW = "#define EXYNOS_MBOX_INTGR1 0x40\n#define EXYNOS_MBOX_INTMR0 0x28\n"
 OLD_IMPL = """static void apm_interrupt_gen(unsigned int id)
 {
@@ -78,6 +78,19 @@ class MailboxPrototypeTests(unittest.TestCase):
     def test_reject_unsafe_interrupt_mask_write(self):
         extra = "\nwritel(0xffff, mb->regs + EXYNOS7885_ACPM_INTMR0);"
         self.assertTrue(audit(self.c + extra, OLD, NEW, "", "", OLD_IMPL))
+
+    def test_reject_missing_polling_startup_guards(self):
+        for guard, wrong in (
+            ("if (!(mask & bit))", "if (mask & bit)"),
+            ("if (pending & bit)", "if (!(pending & bit))"),
+            ("EXYNOS7885_ACPM_INTSR1 0x0028", "EXYNOS7885_ACPM_INTSR1 0x002c"),
+            (".startup = exynos7885_acpm_startup", ".startup = NULL"),
+        ):
+            with self.subTest(guard=guard):
+                self.assertTrue(audit(self.c.replace(guard, wrong),
+                                      OLD, NEW, "", "", OLD_IMPL))
+        self.assertTrue(audit(self.c + "\nmbox_chan_txdone(chan, 0);",
+                              OLD, NEW, "", "", OLD_IMPL))
 
     def test_reject_missing_range_check(self):
         self.assertTrue(audit(
