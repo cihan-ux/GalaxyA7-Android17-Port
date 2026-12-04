@@ -39,6 +39,13 @@ def assess(profile, vndk_versions, diagnostics=None):
     match = re.match(r'^(\d+)\.(\d+)\.', kernel)
     if not match or tuple(map(int, match.groups())) < (5, 10):
         blockers.append('Android 17 reviewed NetBpfLoad requires >=5.10; stock kernel is ' + kernel)
+    flags = (diagnostics or {}).get('kernel_config', {})
+    for flag in ('CONFIG_BPF', 'CONFIG_BPF_SYSCALL', 'CONFIG_BPF_JIT'):
+        state = flags.get(flag, 'unknown')
+        if state == 'n':
+            blockers.append(flag + ' disabled in reported kernel; configuration alone cannot satisfy the loader')
+        elif state != 'y':
+            blockers.append(flag + ' unverified; require matching kernel config and runtime BPF validation')
     if profile['vendor_vndk'] not in vndk_versions:
         blockers.append('Image has no reviewed VNDK ' + str(profile['vendor_vndk']) + ' package')
     if not diagnostics or diagnostics.get('layout', {}).get('gsi_variant', 'unresolved') == 'unresolved':
@@ -48,6 +55,8 @@ def assess(profile, vndk_versions, diagnostics=None):
         blockers.append('Exact physical system partition size unknown; df is filesystem capacity only')
     elif capacity < profile['image_bytes']:
         blockers.append('Image exceeds reported system partition size')
+    elif (diagnostics or {}).get('physical_system_partition_source') != 'by-name SYSTEM + sysfs 512-byte sectors':
+        blockers.append('Reported partition size lacks reviewed measurement provenance')
     blockers.extend(['Stock vendor HAL/VINTF/native-library compatibility unverified',
                      'VNDKLite handling and complete SELinux policy unverified',
                      'Boot and hardware not tested'])
