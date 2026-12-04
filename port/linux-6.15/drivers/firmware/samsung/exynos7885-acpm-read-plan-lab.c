@@ -230,12 +230,13 @@ int a7_acpm_begin_read_lifecycle(
 	return 0;
 }
 
-int a7_acpm_advance_read_lifecycle(
+static int a7_acpm_advance_read_internal(
 	struct a7_acpm_read_lifecycle *lifecycle,
 	const struct a7_acpm_read_plan *request,
 	const struct s2mpu08_a7_acpm_frame *reply_ring,
 	unsigned int ring_count, unsigned int rear, unsigned int front,
-	unsigned int observed_ms)
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision)
 {
 	struct a7_acpm_reply_decision matched;
 	unsigned int elapsed, since_last;
@@ -277,6 +278,8 @@ int a7_acpm_advance_read_lifecycle(
 		else
 			lifecycle->quarantined_sequence_high |=
 				1U << (lifecycle->sequence - 32U);
+		if (has_decision)
+			*has_decision = 0;
 		return 0;
 	}
 
@@ -284,6 +287,8 @@ int a7_acpm_advance_read_lifecycle(
 		request, reply_ring, ring_count, rear, front, &matched);
 	if (result == A7_ACPM_REPLY_NOT_FOUND) {
 		lifecycle->last_observed_ms = observed_ms;
+		if (has_decision)
+			*has_decision = 0;
 		return 0;
 	}
 	if (result != 0)
@@ -295,7 +300,36 @@ int a7_acpm_advance_read_lifecycle(
 		0 : matched.response_value;
 	lifecycle->state = matched.firmware_status ?
 		A7_ACPM_WAIT_FIRMWARE_ERR : A7_ACPM_WAIT_SUCCESS;
+	if (decision)
+		*decision = matched;
+	if (has_decision)
+		*has_decision = 1;
 	return 0;
+}
+
+int a7_acpm_advance_read_lifecycle(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms)
+{
+	return a7_acpm_advance_read_internal(lifecycle, request, reply_ring,
+		ring_count, rear, front, observed_ms, 0, 0);
+}
+
+int a7_acpm_advance_read_with_decision(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision)
+{
+	if (!decision || !has_decision)
+		return A7_ACPM_READ_PLAN_ERROR;
+	return a7_acpm_advance_read_internal(lifecycle, request, reply_ring,
+		ring_count, rear, front, observed_ms, decision, has_decision);
 }
 
 /*
