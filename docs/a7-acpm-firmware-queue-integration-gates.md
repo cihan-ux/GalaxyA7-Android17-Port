@@ -66,3 +66,23 @@ three A7 board revisions in the October Android 11 release. Its driver and
 disabled lab DTB compile under Linux 6.15. Live resource ownership and the
 firmware descriptor remain untested. Queue writes, doorbells and regulator
 operations still depend on the remaining integration gates above.
+
+## Serialized transaction ownership model (2026-12-04)
+
+The preceding five-object Linux 6.15 Kbuild archive passed
+https://github.com/cihan-ux/GalaxyA7-Android17-Port/actions/runs/47379603230 .
+The read planner now also provides a single-owner state model:
+idle -> prepared -> waiting -> reply -> idle. A generation counter rejects
+stale software completion events and is never allowed to wrap. A new request
+requires empty TX and RX rings. A dispatch failure, unexpected/multiple RX
+entries, malformed observation, timeout, or failed dequeue confirmation
+latches a fault; no automatic retry or fault-reset API is provided.
+A result is published through finish only after synthetic confirmation
+of the expected TX/RX indices and empty rings. Firmware errors return
+status without a register value. The probe invokes only prepare using its
+validated snapshot; no request is published. The native tests cover these
+transitions. This is intentionally stricter than the legacy queue protocol;
+not evidence that real firmware always responds this way. The caller must
+serialize access with a real kernel lock and obtain actual publication,
+ordering, IRQ and dequeue evidence. No such transport or recovery is
+implemented, and no new DTS or power control is enabled.
