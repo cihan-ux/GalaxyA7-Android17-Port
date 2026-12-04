@@ -75,17 +75,16 @@ static bool exynos7885_acpm_same_indices(
 static int exynos7885_acpm_check_read_plan(
 			const struct a7_acpm_descriptor_snapshot *snapshot)
 {
-	struct a7_acpm_read_lifecycle lifecycle = { 0 };
-	struct a7_acpm_read_plan plan;
-	unsigned int sequence;
+	struct a7_acpm_read_owner owner = { 0 };
 
-	if (a7_acpm_prepare_begin_s2mpu08_read(&snapshot->framework,
-			&snapshot->pmic_channel, A7_ACPM_TOP_TYPE, 0, 0,
-			snapshot->ap_tx_front, snapshot->ap_tx_rear, 0, 1,
-			&lifecycle, &plan, &sequence))
+	if (a7_acpm_owner_prepare(&owner, &snapshot->framework,
+			&snapshot->pmic_channel, A7_ACPM_TOP_TYPE, 0,
+			snapshot->ap_tx_front, snapshot->ap_tx_rear,
+			snapshot->ap_rx_front, snapshot->ap_rx_rear, 0, 1))
 		return -EIO;
-	if (sequence != 1 || lifecycle.state != A7_ACPM_WAIT_PENDING ||
-	    plan.channel_id != A7_ACPM_PMIC_CHANNEL)
+	if (owner.generation != 1 || owner.plan.sequence != 1 ||
+	    owner.phase != A7_ACPM_OWNER_PREPARED ||
+	    owner.plan.channel_id != A7_ACPM_PMIC_CHANNEL)
 		return -EIO;
 	return 0;
 }
