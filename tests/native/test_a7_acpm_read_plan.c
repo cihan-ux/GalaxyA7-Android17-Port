@@ -498,8 +498,82 @@ static void test_single_observation_dequeue_decision(void)
 	puts("PASS: one observation yields lifecycle and dequeue proposal, timeout and duplicate guarded");
 }
 
+static void test_serialized_owner(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0};
+	struct a7_acpm_read_owner owner = {0}, prepared;
+	struct a7_acpm_reply_decision result, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	memset(&result, 0xa5, sizeof(result)); saved = result;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 2, 100, 20) == -1);
+	assert(owner.generation == 0);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 100, 20) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_PREPARED && owner.generation == 1);
+	prepared = owner;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 3, 101) == -1);
+	assert(a7_acpm_owner_dispatched(&owner, 0, 1) == -1);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 101, 20) == -1);
+	assert(memcmp(&prepared, &owner, sizeof(owner)) == 0);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 3, 102) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_WAITING);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = 0x55U << 8;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 103) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_REPLY);
+	assert(a7_acpm_owner_finish(&owner, 0, 1, 0, 0, 0, 0, &result) == -1);
+	assert(memcmp(&saved, &result, sizeof(result)) == 0);
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 0, &result) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_IDLE && result.response_value == 0x55);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 0, 0, 0, 0, 110, 20) == 0);
+	assert(owner.generation == 2 && owner.plan.sequence == 2);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == -1);
+	assert(a7_acpm_owner_dispatched(&owner, 2, 0) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 0, 0, 0, 0, 120, 20) == -1);
+
+	/* Independent synthetic sessions for each failure path. */
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 120) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && owner.life.state == A7_ACPM_WAIT_EXPIRED);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 1, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] ^= 1U;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = (2U << 24) | (0x55U << 8);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_REPLY);
+	result = saved;
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 3, &result) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && memcmp(&saved, &result, sizeof(result)) == 0);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 0, &result) == 0);
+	assert(result.firmware_status == 2 && result.response_value == 0);
+	puts("PASS: serialized owner rejects stale completion and faults on ambiguous transport");
+}
+
 int main(void)
 {
+	test_serialized_owner();
 	test_single_observation_dequeue_decision();
 	test_lifecycle_corruption_and_cross_session_clock();
 	test_offline_atomic_read_begin();
