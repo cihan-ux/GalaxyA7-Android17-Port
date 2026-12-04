@@ -146,3 +146,21 @@ wired into the platform driver. ORDER events are markers, not Linux
 memory barriers; timestamp/indirection, MMIO accessor choice, posted
 write ordering, live firmware status and acknowledgement require
 separate verification. No physical send or power management is enabled.
+
+## Ordered RX acknowledgement rehearsal
+
+The native C regression step of 47384922338 passed before this change.
+The pinned Samsung check_response() implementation (lines 319-381)
+copies the matched response, updates RX rear, rereads front, clears
+INTCR1 when empty and regenerates INTGR1 if front changed after clear.
+The single-owner rehearsal now retains the accepted four-word frame
+and checks it again before emitting any dequeue event. Its ordinary-RAM
+sink emits read-order, RX rear, rear-order, channel-2 clear and IRQ-order
+events; it resamples between dequeue and clear and after clear. A new
+entry during clear causes a mock channel-2 reassert and sticky fault.
+Other channel bits are not modified. Failure at each normal event and
+each read leaves the caller output untouched. A late/new entry is never
+consumed as a second reply. No physical backend, CPU/device barrier,
+actual IRQ acknowledgement or production binding is implemented. The
+next step requires independently validated firmware/clock/ownership
+evidence and a real transport adapter; mock success is not runtime proof.
