@@ -13,6 +13,7 @@ REQUIRED = {
     "EXYNOS7885_ACPM_INTGR0": 0x08,
     "EXYNOS7885_ACPM_INTMR0": 0x10,
     "EXYNOS7885_ACPM_INTMR1": 0x24,
+    "EXYNOS7885_ACPM_INTSR1": 0x28,
     "EXYNOS7885_ACPM_MAX_CHANNELS": 16,
     "EXYNOS7885_ACPM_PMIC_CHANNEL": 2,
     "EXYNOS7885_ACPM_MAILBOX_START": 0x11c40000,
@@ -38,6 +39,7 @@ def audit(proto, old, modern, kconfig, makefile, old_ipc_impl):
         ("INTGR0", "EXYNOS7885_ACPM_INTGR0"),
         ("INTMR0", "EXYNOS7885_ACPM_INTMR0"),
         ("INTMR1", "EXYNOS7885_ACPM_INTMR1"),
+        ("INTSR1", "EXYNOS7885_ACPM_INTSR1"),
     ):
         if define_value(old, old_name) != REQUIRED[new_name]:
             problems.append(f"Historical mailbox {old_name} changed")
@@ -93,9 +95,21 @@ def audit(proto, old, modern, kconfig, makefile, old_ipc_impl):
         problems.append("Prototype accidentally integrated into Linux kernel build")
     if proto.count("writel(") != 1:
         problems.append("Prototype must only write doorbell; firmware IRQ masks unverified")
-    if "mb->regs + EXYNOS7885_ACPM_INTMR0" in proto or \
-       "mb->regs + EXYNOS7885_ACPM_INTMR1" in proto:
-        problems.append("IRQ mask register access is not ready for this prototype")
+    if "mb->regs + EXYNOS7885_ACPM_INTMR0" in proto:
+        problems.append("Unverified AP->APM mask access")
+    for guard in (
+        ".startup = exynos7885_acpm_startup",
+        "chan != &chan->mbox->chans[EXYNOS7885_ACPM_PMIC_CHANNEL]",
+        "!chan->cl || !chan->cl->knows_txdone",
+        "mask = readl(mb->regs + EXYNOS7885_ACPM_INTMR1)",
+        "pending = readl(mb->regs + EXYNOS7885_ACPM_INTSR1)",
+        "if (!(mask & bit))",
+        "if (pending & bit)",
+    ):
+        if guard not in proto:
+            problems.append("Read-only polling startup guard missing: " + guard)
+    if re.search(r"\\b(?:mbox_chan_txdone|mbox_client_txdone|request_irq|devm_request_irq)\\s*\\(", proto):
+        problems.append("Do not report completion or register IRQ before firmware validation")
     return problems
 
 
