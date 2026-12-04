@@ -20,12 +20,15 @@ PROPERTIES = (
     'ro.treble.enabled', 'ro.vndk.version', 'ro.vndk.lite',
     'ro.build.system_root_image', 'ro.build.ab_update', 'ro.boot.dynamic_partitions',
     'ro.product.first_api_level', 'ro.boot.flash.locked', 'ro.boot.verifiedbootstate',
+    'ro.apex.updatable',
 )
 CONFIG_FLAGS = (
     'CONFIG_ARM64', 'CONFIG_ANDROID_BINDER_IPC', 'CONFIG_ANDROID_BINDER_IPC_32BIT',
     'CONFIG_ANDROID_BINDER_DEVICES', 'CONFIG_COMPAT', 'CONFIG_BPF', 'CONFIG_BPF_SYSCALL',
     'CONFIG_BPF_JIT', 'CONFIG_CGROUP_BPF', 'CONFIG_NET_CLS_BPF', 'CONFIG_NET_ACT_BPF',
     'CONFIG_EXT4_FS', 'CONFIG_EROFS_FS', 'CONFIG_SECURITY_SELINUX',
+    'CONFIG_ASHMEM', 'CONFIG_SECCOMP', 'CONFIG_OVERLAY_FS', 'CONFIG_BPF_EVENTS',
+    'CONFIG_BPF_FS', 'CONFIG_CGROUPS',
 )
 
 
@@ -103,6 +106,37 @@ def mount_summary(text):
     return result
 
 
+# Resolve only the physical SYSTEM by-name alias. Sysfs size is in 512-byte
+# sectors, regardless of logical block size. Never export the block name.
+SYSTEM_SIZE_PROBE = """for p in /dev/block/by-name/SYSTEM /dev/block/platform/*/by-name/SYSTEM /dev/block/platform/*/*/by-name/SYSTEM; do
+    [ -L "$p" ] || continue
+    b=$(readlink -f "$p") || exit 1
+    case "$b" in /dev/block/mmcblk*p*|/dev/block/sd*) ;; *) exit 1 ;; esac
+    n=$(basename "$b")
+    part=$(cat "/sys/class/block/$n/partition") || exit 1
+    sectors=$(cat "/sys/class/block/$n/size") || exit 1
+    printf '%s %s %s\\n' "$n" "$part" "$sectors"
+done"""
+
+
+def physical_system_bytes(text):
+    """Reject malformed, conflicting, virtual and missing partition evidence."""
+    entries = set()
+    for line in (text or '').splitlines():
+        m = re.fullmatch(r'(mmcblk[0-9]+p[0-9]+|sd[a-z]+[0-9]+) ([0-9]{1,9}) ([0-9]{1,15})', line)
+        if not m:
+            return None
+        name, part, sectors = m.groups()
+        if int(part) == 0 or int(sectors) == 0:
+            return None
+        if not name.endswith('p' + part) and not re.fullmatch(r'sd[a-z]+' + part, name):
+            return None
+        entries.add((name, int(part), int(sectors)))
+    if len(entries) != 1:
+        return None
+    return next(iter(entries))[2] * 512
+
+
 def collect(adb, flags):
     errors = []
 
@@ -138,10 +172,14 @@ def collect(adb, flags):
             cols = line.split()
             if len(cols) >= 6 and cols[1].isdigit():
                 fs_capacity = int(cols[1]) * 1024
+    capacity = physical_system_bytes(run('physical_system_size', ['sh', '-c', "'" + SYSTEM_SIZE_PROBE.replace("'", "'\\''") + "'"]))
+    if capacity is None:
+        errors.append('physical_system_size: no unique readable physical partition')
     return {'schema': 1, 'properties': props, 'kernel_release': kernel,
             'selinux': selinux, 'vendor_lib64_present': lib64, 'kernel_config': flags,
             'system_filesystem_capacity_bytes': fs_capacity,
-            'physical_system_partition_bytes': None,
+            'physical_system_partition_bytes': capacity,
+            'physical_system_partition_source': 'by-name SYSTEM + sysfs 512-byte sectors' if capacity is not None else 'unknown',
             'mounts': mounts,
             'layout': layout_assessment(props, flags, lib64), 'collection_errors': errors}
 
