@@ -31,6 +31,7 @@ class ReadPlanSafetyTests(unittest.TestCase):
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("one observation yields lifecycle and dequeue proposal", run.stdout)
+            self.assertIn("serialized owner rejects stale completion", run.stdout)
 
     def test_original_offline_lifecycle(self):
         self.assertEqual(audit(self.source, self.header), [])
