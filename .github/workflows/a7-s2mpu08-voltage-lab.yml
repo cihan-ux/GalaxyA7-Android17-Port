@@ -15,6 +15,7 @@ name: Linux 6.15 S2MPU08 LDO2/LDO35 voltage-only ARM64 source compile
       - '.github/workflows/a7-s2mpu08-voltage-lab.yml'
       - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-*.c'
       - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-*.h'
+      - 'port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-pmic-client-lab.h'
       - 'tests/native/test_s2mpu08_a7_*.c'
       - 'tests/test_s2mpu08_a7_*.py'
   workflow_dispatch:
@@ -91,6 +92,8 @@ jobs:
           cp port/linux-6.15/drivers/regulator/s2mpu08-a7-voltage-lab.c kernel/drivers/regulator/
           cp port/linux-6.15/drivers/regulator/s2mpu08-a7-voltage-lab.h kernel/drivers/regulator/
           cp port/linux-6.15/drivers/regulator/s2mpu08-a7-read-state-lab.{c,h} kernel/drivers/regulator/
+          dir=port/linux-6.15/drivers/firmware/samsung
+          cp "$dir"/exynos7885-acpm-{pmic-client,read-plan,sram-abi}-lab.h "$dir"/s2mpu08-a7-acpm-frame-lab.h kernel/drivers/firmware/samsung/
           ! grep -Eq 's2mpu08-a7-(voltage|read-state)-lab' kernel/drivers/regulator/Makefile
           git -C kernel diff --check
           mkdir -p voltage-evidence
