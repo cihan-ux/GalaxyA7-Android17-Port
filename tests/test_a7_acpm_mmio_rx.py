@@ -28,3 +28,4 @@ class AcpmMmioRxTests(unittest.TestCase):
             result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("eight actual RX polling paths", result.stdout)
+            self.assertIn("seven physical ACK paths", result.stdout)
