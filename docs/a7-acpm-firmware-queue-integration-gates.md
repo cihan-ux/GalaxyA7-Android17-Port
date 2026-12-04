@@ -301,3 +301,21 @@ silicon ordering. Session and physical-stage objects remain explicit
 compile targets outside the diagnostic archive. No platform caller,
 physical MMIO ownership proof, real firmware response, regulator
 registration, production DT or flashable image is introduced.
+
+## Unregistered MMIO-backed regulator read integration
+
+The 70-transaction session harness and ARM64 objects passed in
+47403126742. The new query header holds the actual session mutex
+across both regulator samples and invokes a lock-held read helper
+for each register. There is no second transaction owner and no
+recursive locking. The session faults on failed or inconsistent
+samples; no output state is published. The separate unregistered
+Linux regulator operations expose get_voltage_sel and is_enabled
+using a provisional 150 ms per-message timeout, not a batch deadline.
+The fake-MMIO test exercises 14 completed reads across LDO2 and
+rev0 LDO35, mid-query firmware failure, changed sample, and close.
+The new adapter is an explicit ARM64 object only, not a registered
+driver. No real PMIC reads/writes, MFD, live transport mapping,
+power control, production DTS or Android boot was attempted.
+Hardware ownership, lifetime, coupled writes and board support
+remain unresolved.
