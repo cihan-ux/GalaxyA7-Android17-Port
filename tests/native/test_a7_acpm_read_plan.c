@@ -428,8 +428,79 @@ static void test_lifecycle_corruption_and_cross_session_clock(void)
 	puts("PASS: invalid ACPM lifecycle state and cross-session clock regressions rejected");
 }
 
+static void test_single_observation_dequeue_decision(void)
+{
+	struct a7_acpm_read_plan req = {0};
+	struct a7_acpm_read_lifecycle life = {0}, before;
+	struct a7_acpm_reply_decision decision, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+	unsigned int has = 99;
+
+	req.channel_id = 2;
+	req.sequence = 5;
+	req.request.word[0] = (5U << 16) | 0x14fU;
+	req.doorbell_offset = A7_ACPM_DOORBELL_INTGR0_OFFSET;
+	req.doorbell_value = 0x40000U;
+	memset(&decision, 0xa5, sizeof(decision));
+	saved = decision;
+	assert(a7_acpm_begin_read_lifecycle(&req, 100, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 3, 101, &decision, &has) == 0);
+	assert(has == 0 && life.state == A7_ACPM_WAIT_PENDING);
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+
+	/* Wrapped queue: stale slot 3, correct response slot 0. */
+	ring[0].word[0] = req.request.word[0];
+	ring[0].word[1] = 0x71U << A7_ACPM_READ_RESPONSE_VALUE_SHIFT;
+	ring[1] = ring[0];
+	before = life; has = 99;
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 2, 102, &decision, &has) == -1);
+	assert(has == 99 && memcmp(&life, &before, sizeof(life)) == 0);
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 102, 0, &has) == -1);
+	assert(has == 99 && memcmp(&life, &before, sizeof(life)) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 102, &decision, &has) == 0);
+	assert(has == 1 && life.state == A7_ACPM_WAIT_SUCCESS);
+	assert(life.response_value == 0x71 && decision.response_value == 0x71);
+	assert(decision.matched_index == 0 && decision.next_rear == 0);
+	assert(decision.requires_rear_swap == 1 && !decision.would_clear_irq_if_empty);
+
+	saved = decision; has = 99;
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 103, &decision, &has) ==
+		A7_ACPM_WAIT_ALREADY_DONE);
+	assert(has == 99 && memcmp(&decision, &saved, sizeof(decision)) == 0);
+
+	req.sequence = 6;
+	req.request.word[0] = (6U << 16) | 0x14fU;
+	ring[0].word[0] = req.request.word[0];
+	ring[0].word[1] = (3U << 24) | (0x71U << 8);
+	assert(a7_acpm_begin_read_lifecycle(&req, 110, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 0, 1, 111, &decision, &has) == 0);
+	assert(has == 1 && life.state == A7_ACPM_WAIT_FIRMWARE_ERR);
+	assert(decision.firmware_status == 3 && !decision.response_value);
+	assert(!life.response_value && decision.would_clear_irq_if_empty);
+
+	req.sequence = 7;
+	req.request.word[0] = (7U << 16) | 0x14fU;
+	ring[0].word[0] = req.request.word[0];
+	saved = decision;
+	assert(a7_acpm_begin_read_lifecycle(&req, 120, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 0, 1, 140, &decision, &has) == 0);
+	assert(has == 0 && life.state == A7_ACPM_WAIT_EXPIRED);
+	assert(life.quarantined_sequence_low & (1U << 7));
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+	puts("PASS: one observation yields lifecycle and dequeue proposal, timeout and duplicate guarded");
+}
+
 int main(void)
 {
+	test_single_observation_dequeue_decision();
 	test_lifecycle_corruption_and_cross_session_clock();
 	test_offline_atomic_read_begin();
 	test_mock_safe_sequence_allocation();
