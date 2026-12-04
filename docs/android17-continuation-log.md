@@ -144,3 +144,24 @@ not present in this workspace; do not start a full Android 11 sync. The
 experimental kernel Image is not a ROM or flashable artifact. Once a real
 Android 17 artifact exists, report its path, SHA-256, exact device variant,
 and test steps, then request the user's explicit approval before flashing.
+
+## Follow-up: fail-closed A7 revision coverage at boot packaging
+
+The documented October reference contains three different A7 board DTBs,
+with Samsung selector ranges 0..0, 1..2 and 3..255. The previous packer
+accepted a single DTBH entry or repeated revision ranges if each entry's
+individual geometry passed. The normal Android boot/recovery Make hook
+now passes --require-all-revisions. The packer checks exact coverage,
+rejects duplicates/missing/overlapping selectors and rejects byte-identical
+FDT payloads masquerading as distinct boards. The low-level packer API
+keeps its previous default for isolated format research. Distinct FDTs
+and correct selectors alone are not proof of valid device trees: memory,
+pinmux, regulator, clocks, IRQ and real hardware behavior still need review.
+The new tests are synthetic format tests, not real device-tree builds.
+
+No new DTS node has been enabled and no PMIC transaction is implemented
+in this checkpoint. The pinned older upstream DTS URLs could not be
+reopened in the current environment; revision ranges are taken from the
+existing October reference evidence in a2l5e0x1-working-lineage18-baseline.md.
+The actual modern A7 board DTBs, S2MPU08/ACPM transport and complete
+Android 17 boot still remain blocked. No phone writes or ROM export.
