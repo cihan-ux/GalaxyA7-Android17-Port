@@ -28,6 +28,8 @@ class PmicChannelProbeTests(unittest.TestCase):
                 str(ROOT / 'tests/native/test_a7_pmic_channel_probe.c'),
                 str(BASE / 'exynos7885-acpm-descriptor-snapshot-lab.c'),
                 str(BASE / 'exynos7885-acpm-sram-abi-lab.c'),
+                str(BASE / 'exynos7885-acpm-read-plan-lab.c'),
+                str(BASE / 's2mpu08-a7-acpm-frame-lab.c'),
                 '-o', str(binary),
             ], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
