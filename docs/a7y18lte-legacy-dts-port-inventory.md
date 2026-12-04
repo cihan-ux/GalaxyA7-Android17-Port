@@ -73,3 +73,36 @@ This static source is not evidence of the actual 4 GB handset RAM
 layout; bootloader-populated memory and all carveouts remain unresolved.
 Prior shared-RAM end-to-end native regression passed (47388296791);
 its full ARM64 build was still running at the time of this checkpoint.
+
+## Live memory evidence collector
+
+All five workflows at 64e1a05b passed, including the three DTB compile
+and property checks (47389295605). The pinned exynos7885-rmem.dtsi
+declares a static FDT memreserve at 0xe0000000 size 0xd00000 and
+a reserved-memory parent with address-cells=2 and size-cells=1.
+Its named ranges include modem, CP logging, GNSS, framebuffer, Wi-Fi/BT,
+ABOX, secure debug, TIMA and other firmware regions; some allocations
+are dynamic (size rather than reg). Do not infer physical reservations
+from these static source values or copy the legacy initrd addresses.
+The new collector reads only selected live /proc/device-tree properties
+over a USB ADB session, decodes big-endian cells using each parent cell
+width, preserves zero-sized placeholders and distinguishes dynamic
+allocations from fixed ranges. It never reads bootargs or serial-number
+values, exports no raw DTB, uses no root, and refuses to total missing
+or overlapping RAM ranges. DT selector min/max is not actual board rev.
+The total is declared RAM, not usable RAM. Header /memreserve/ entries,
+bootloader mutations, allocator alignment, actual dynamic allocations,
+reserved-memory driver semantics and live firmware ownership are not
+resolved by this report. Unreadable properties stay unknown.
+Run on Linux Mint with USB ADB already authorized:
+
+```sh
+cd ~/GalaxyA7-Android17-Port
+git pull --ff-only
+python3 tools/collect_a7_memory.py --output "$HOME/A7-analysis/a7-memory-v1.json"
+cat "$HOME/A7-analysis/a7-memory-v1.json"
+```
+
+Review the sanitized JSON before sharing. Exit 1 means declared RAM
+could not be determined; a report is still written. No device action
+beyond read-only queries. Do not enable or flash any research DTB.
