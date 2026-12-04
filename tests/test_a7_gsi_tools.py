@@ -8,12 +8,23 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.collect_a7_gsi import collect, config_summary, layout_assessment, mount_summary, vintf_summary
+from tools.collect_a7_gsi import collect, config_summary, layout_assessment, mount_summary, vintf_summary, physical_system_bytes
 from tools.prepare_a7_gsi import assess, ext_dimensions
 from tools.stage_a7_gsi_source import verify_base
 
 
 class StockGsiDiagnosticsTests(unittest.TestCase):
+    def test_physical_partition_size_deduplicates_same_alias(self):
+        self.assertEqual(physical_system_bytes('mmcblk0p23 23 7864320\n' * 2), 4026531840)
+        self.assertEqual(physical_system_bytes('sda12 12 100\n'), 51200)
+
+    def test_physical_partition_size_fails_closed(self):
+        for invalid in ('', 'dm-0 1 100', 'mmcblk0 1 100', 'mmcblk0p2 3 100',
+                        'mmcblk0p2 2 0', 'mmcblk0p2 2 100\nmmcblk0p3 3 100',
+                        'mmcblk0p2 2 100\nmmcblk0p2 2 101', 'PRIVATE'):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(physical_system_bytes(invalid))
+
     def test_mount_report_discards_userdata_and_block_identifiers(self):
         text = ('1 0 0:1 / /system ro - ext4 /dev/block/mmcblk0p1 ro\n'
                 '2 0 0:2 / /data/private ro - ext4 /dev/disk/PRIVATE-ID ro\n')
@@ -93,6 +104,14 @@ class GsiPreparationTests(unittest.TestCase):
         self.assertTrue(any('>=5.10' in s for s in result['blockers']))
         self.assertTrue(any('VNDK 29' in s for s in result['blockers']))
         self.assertFalse(result['image_exported'])
+
+    def test_bpf_disabled_even_on_new_kernel_remains_blocked(self):
+        report = assess({'stock_kernel_release': '6.15.0', 'vendor_vndk': 29,
+                         'image_bytes': 100}, [29], {'kernel_config': {
+                             'CONFIG_BPF': 'y', 'CONFIG_BPF_SYSCALL': 'n', 'CONFIG_BPF_JIT': 'n'}})
+        self.assertTrue(any('CONFIG_BPF_SYSCALL disabled' in s for s in report['blockers']))
+        self.assertTrue(any('CONFIG_BPF_JIT disabled' in s for s in report['blockers']))
+        self.assertFalse(report['flash_ready'])
 
     def test_new_kernel_and_vndk_alone_do_not_prove_hardware(self):
         result = assess({'stock_kernel_release': '6.15.0', 'vendor_vndk': 29,
