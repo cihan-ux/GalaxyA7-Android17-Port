@@ -438,6 +438,9 @@ int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
 	next.generation++;
 	next.depth = channel->ch.q_len;
 	next.initial_rx_rear = rx_rear;
+	next.initial_tx_front = tx_front;
+	next.prepared_framework = *fw;
+	next.prepared_channel = *channel;
 	next.phase = A7_ACPM_OWNER_PREPARED;
 	*owner = next;
 	return 0;
@@ -505,4 +508,77 @@ int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
 	*out = owner->reply;
 	owner->phase = A7_ACPM_OWNER_IDLE;
 	return 0;
+}
+
+/* All compared firmware/plan structures consist solely of 32-bit words. */
+_Static_assert(sizeof(struct a7_legacy_framework_prefix) == 28, "prefix ABI");
+_Static_assert(sizeof(struct a7_legacy_ipc_channel) == 72, "channel ABI");
+_Static_assert(sizeof(struct a7_acpm_read_plan) == 40, "read plan ABI");
+
+static int a7_acpm_same_object(const void *left, const void *right,
+			      unsigned int bytes)
+{
+	const unsigned char *a = left, *b = right;
+	unsigned int i;
+
+	for (i = 0; i < bytes; i++)
+		if (a[i] != b[i])
+			return 0;
+	return 1;
+}
+
+/*
+ * The historical TX path copies the payload, advances front, then rings
+ * the doorbell. This rehearsal adds explicit ordering boundaries for a
+ * future backend. It intentionally does not implement that backend.
+ */
+int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	a7_acpm_tx_sink sink, void *context)
+{
+	struct a7_acpm_read_plan plan;
+	unsigned int word, i;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_PREPARED ||
+	    generation != owner->generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+
+	if (!fw || !channel || !sink || !context ||
+	    !a7_acpm_same_object(fw, &owner->prepared_framework, sizeof(*fw)) ||
+	    !a7_acpm_same_object(channel, &owner->prepared_channel, sizeof(*channel)) ||
+	    channel->ap_poll != 1U ||
+	    tx_front != owner->initial_tx_front || tx_rear != tx_front ||
+	    rx_rear != owner->initial_rx_rear || rx_front != rx_rear ||
+	    !a7_acpm_valid_lifecycle(&owner->life) ||
+	    owner->life.state != A7_ACPM_WAIT_PENDING ||
+	    owner->life.sequence != owner->plan.sequence ||
+	    owner->life.command_word0 != owner->plan.request.word[0])
+		goto fault;
+
+	word = owner->plan.request.word[0];
+	if (a7_acpm_prepare_s2mpu08_read(fw, channel, A7_ACPM_PMIC_CHANNEL,
+			(word >> 8) & A7_ACPM_TYPE_MASK, word & A7_ACPM_REG_MASK,
+			owner->life.sequence, tx_front, tx_rear, &plan) ||
+	    !a7_acpm_same_object(&plan, &owner->plan, sizeof(plan)))
+		goto fault;
+
+	for (i = 0; i < A7_ACPM_NUM_COMMAND_WORDS; i++)
+		if (sink(context, A7_ACPM_TX_WORD, plan.queue_entry_offset + 4U * i,
+			 plan.request.word[i]))
+			goto fault;
+
+	if (sink(context, A7_ACPM_TX_ORDER_PAYLOAD, 0, 0) ||
+	    sink(context, A7_ACPM_TX_FRONT, channel->ch.rx_front, plan.next_front) ||
+	    sink(context, A7_ACPM_TX_ORDER_FRONT, 0, 0) ||
+	    sink(context, A7_ACPM_TX_DOORBELL, plan.doorbell_offset, plan.doorbell_value))
+		goto fault;
+
+	return a7_acpm_owner_dispatched(owner, generation, 1U);
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
 }
