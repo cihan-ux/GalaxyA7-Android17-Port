@@ -1,0 +1,166 @@
+{
+  "source": "User-extracted factory AP boot image A750FXXU5CVG1 Android 10; report only, not live FDT",
+  "boot_sha256": "bfab5be86497fa49d45f63ae8d0e3e7adf21243f05a244c79842bf27def808e8",
+  "boot_bytes": 25903648,
+  "dtbh_offset": 25409536,
+  "header_dt_size": 493568,
+  "entries": [
+    {
+      "revision_start": 0,
+      "revision_end": 0,
+      "offset": 25411584,
+      "fdt_bytes": 162960,
+      "sha256": "3c7dafcf34ef654552772db6be4f9a69560f5169745209187fcf8962cba32876"
+    },
+    {
+      "revision_start": 1,
+      "revision_end": 2,
+      "offset": 25575424,
+      "fdt_bytes": 162184,
+      "sha256": "6a0afe1965eb8db1d4ceb81094e43e05b587da0c78f9711a73b922a0a7452574"
+    },
+    {
+      "revision_start": 3,
+      "revision_end": 255,
+      "offset": 25739264,
+      "fdt_bytes": 162184,
+      "sha256": "0a7d4b3b96e04bd7c513325a79f8ff6399dab0f0d481ec8ea1322bc7dd69860a"
+    }
+  ],
+  "selector": {
+    "chip": 7885,
+    "platform": 20646,
+    "subtype": "0x217584da"
+  },
+  "identical_memory_geometry_all_revisions": true,
+  "memory": {
+    "memory@80000000": [
+      {
+        "start": "0x80000000",
+        "size_bytes": 1028653056
+      }
+    ],
+    "memory@C0000000": [
+      {
+        "start": "0xc0000000",
+        "size_bytes": 1073741824
+      }
+    ],
+    "memory@880000000": [
+      {
+        "start": "0x880000000",
+        "size_bytes": 0
+      }
+    ],
+    "memory@900000000": [
+      {
+        "start": "0x900000000",
+        "size_bytes": 0
+      }
+    ]
+  },
+  "reserved_memory": {
+    "framebuffer@0xEC000000": {
+      "ranges": [
+        {
+          "start": "0xec000000",
+          "size_bytes": 20971520
+        }
+      ]
+    },
+    "dram_test": {
+      "ranges": [
+        {
+          "start": "0x80002000",
+          "size_bytes": 8192
+        }
+      ]
+    },
+    "modem_if": {
+      "ranges": [
+        {
+          "start": "0xf5400000",
+          "size_bytes": 142606336
+        }
+      ]
+    },
+    "cp_ram_logging": {
+      "ranges": [
+        {
+          "start": "0xfdc00000",
+          "size_bytes": 33554432
+        }
+      ]
+    },
+    "gnss_if": {
+      "ranges": [
+        {
+          "start": "0xffc00000",
+          "size_bytes": 4194304
+        }
+      ]
+    },
+    "sec_debug_magic": {
+      "ranges": [
+        {
+          "start": "0x80000000",
+          "size_bytes": 4096
+        }
+      ]
+    },
+    "tima_region@0xB8000000": {
+      "ranges": [
+        {
+          "start": "0xb8000000",
+          "size_bytes": 2097152
+        }
+      ]
+    },
+    "seclog_mem": {
+      "ranges": [
+        {
+          "start": "0xc0000000",
+          "size_bytes": 524288
+        }
+      ]
+    },
+    "wifibt_if": {
+      "ranges": [
+        {
+          "start": "0xe9000000",
+          "size_bytes": 4194304
+        }
+      ]
+    },
+    "abox_rmem@0xE9400000": {
+      "ranges": [
+        {
+          "start": "0xe9400000",
+          "size_bytes": 4194304
+        }
+      ],
+      "status": "okay"
+    },
+    "btabox_rmem": {
+      "dynamic_size_bytes": 4194304
+    },
+    "crypto": {
+      "dynamic_size_bytes": 33554432
+    },
+    "video_stream": {
+      "dynamic_size_bytes": 75497472
+    }
+  },
+  "header_reservations": [
+    {
+      "start": "0xe0000000",
+      "size_bytes": 13631488
+    }
+  ],
+  "static_ram_bytes": 2102394880,
+  "observed_live_memtotal_kib": 3788288,
+  "live_dt_property_access": "permission denied",
+  "live_physical_ram_ranges": null,
+  "physical_board_revision": null,
+  "boot_ready": false
+}
