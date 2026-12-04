@@ -12,7 +12,7 @@ class AcpmMmioRxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             tmp = Path(t)
             (tmp / "linux").mkdir()
-            for name in ("delay", "io", "ktime", "math64", "slab", "string", "types"):
+            for name in ("delay", "io", "ktime", "math64", "slab", "string", "types", "mutex"):
                 (tmp / "linux" / (name + ".h")).write_text("/* host stub */\n")
             (tmp / "linux/errno.h").write_text("#include_next <linux/errno.h>\n")
             exe = tmp / "rx"
@@ -29,3 +29,4 @@ class AcpmMmioRxTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("eight actual RX polling paths", result.stdout)
             self.assertIn("seven physical ACK paths", result.stdout)
+            self.assertIn("70 full MMIO session transactions", result.stdout)
