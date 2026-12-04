@@ -42,7 +42,7 @@ class ReadPlanSafetyTests(unittest.TestCase):
             exe = Path(tmp) / "end-to-end"
             build = subprocess.run([
                 "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                "-I" + str(base), str(SRC),
+                "-I" + str(base), "-I" + str(base.parent.parent / "regulator"), str(SRC),
                 str(base / "exynos7885-acpm-sram-abi-lab.c"),
                 str(base / "exynos7885-acpm-descriptor-snapshot-lab.c"),
                 str(base / "s2mpu08-a7-acpm-frame-lab.c"),
@@ -52,6 +52,7 @@ class ReadPlanSafetyTests(unittest.TestCase):
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("70 end-to-end RAM transactions", run.stdout)
+            self.assertIn("14 completed ACPM reads and sticky failure", run.stdout)
 
     def test_original_offline_lifecycle(self):
         self.assertEqual(audit(self.source, self.header), [])
