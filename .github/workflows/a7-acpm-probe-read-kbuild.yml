@@ -1,0 +1,60 @@
+name: A7 ACPM integrated read planner Kbuild (NO FLASH)
+'on':
+  pull_request:
+    paths:
+      - 'port/linux-6.15/acpm-sram-probe-kbuild.patch'
+      - 'port/linux-6.15/drivers/firmware/samsung/**'
+      - 'tests/native/test_a7_pmic_channel_probe.c'
+      - 'tests/test_a7_pmic_channel_probe.py'
+      - '.github/workflows/a7-acpm-probe-read-kbuild.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64-integrated-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run real native probe and read planner regression tests
+        run: python3 -m unittest tests.test_a7_pmic_channel_probe tests.test_a7_acpm_read_plan -v
+      - name: Install ARM64 build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev dwarves zstd
+      - name: Fetch pinned kernel and stage diagnostic only
+        run: |
+          set -euo pipefail
+          git init kernel
+          git -C kernel remote add origin https://github.com/Mollomm1/linux-exynos7885.git
+          git -C kernel -c protocol.version=2 fetch --depth 1 --filter=blob:none origin c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+          git -C kernel checkout --detach FETCH_HEAD
+          test "$(git -C kernel rev-parse HEAD)" = c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+          git -C kernel apply --check "$GITHUB_WORKSPACE/port/linux-6.15/acpm-sram-probe-kbuild.patch"
+          git -C kernel apply "$GITHUB_WORKSPACE/port/linux-6.15/acpm-sram-probe-kbuild.patch"
+          git -C kernel diff --check
+          dir=port/linux-6.15/drivers/firmware/samsung
+          for name in exynos7885-acpm-sram-probe exynos7885-acpm-descriptor-snapshot-lab exynos7885-acpm-sram-abi-lab exynos7885-acpm-read-plan-lab s2mpu08-a7-acpm-frame-lab; do
+            cp "$dir/$name.c" kernel/drivers/firmware/samsung/
+            if test -f "$dir/$name.h"; then cp "$dir/$name.h" kernel/drivers/firmware/samsung/; fi
+          done
+      - name: Verify opt-in configuration and compile built-in archive
+        run: |
+          set -euo pipefail
+          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 defconfig
+          ! grep -qx 'CONFIG_EXYNOS7885_ACPM_SRAM_PROBE=y' kbuild-out/.config
+          kernel/scripts/config --file kbuild-out/.config --enable ARCH_EXYNOS --enable MAILBOX --enable EXYNOS7885_ACPM_SRAM_PROBE
+          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 olddefconfig
+          grep -qx 'CONFIG_EXYNOS7885_ACPM_SRAM_PROBE=y' kbuild-out/.config
+          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 -j2 drivers/firmware/samsung/built-in.a
+          dir=kbuild-out/drivers/firmware/samsung
+          llvm-ar t "$dir/built-in.a" > "$RUNNER_TEMP/acpm-archive-members.txt"
+          for name in exynos7885-acpm-sram-probe exynos7885-acpm-descriptor-snapshot-lab exynos7885-acpm-sram-abi-lab exynos7885-acpm-read-plan-lab s2mpu08-a7-acpm-frame-lab; do
+            readelf -h "$dir/$name.o" | grep 'Machine:.*AArch64'
+            grep -E "(^|/)$name[.]o$" "$RUNNER_TEMP/acpm-archive-members.txt"
+            sha256sum "$dir/$name.o"
+          done
+          cat "$RUNNER_TEMP/acpm-archive-members.txt"
+          echo 'PASS: compile-only diagnostic archive; no phone, DT enablement, firmware transactions or boot image.' >> "$GITHUB_STEP_SUMMARY"
