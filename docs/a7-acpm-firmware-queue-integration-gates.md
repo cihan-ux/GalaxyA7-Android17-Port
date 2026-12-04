@@ -277,3 +277,27 @@ Multiple arrivals or unstable descriptor observations fault the session;
 recovery is not implemented. Next: review a single-owner transaction
 orchestrator, lifetime and teardown, then independently establish
 hardware ownership and board prerequisites before any enablement.
+
+## Unbound physical-stage session composition
+
+All six workflows at ee6667b passed; ACK fake-MMIO and ARM64 compile
+evidence is in 47401465224. The new session composes the actual five
+stages under one sleepable mutex: fresh idle observation, prepare,
+SRAM TX publication, synchronous notification, bounded RX and ACK.
+Only six TOP/PMIC registers required for the two eMMC rail queries
+are admitted. One deadline covers the transaction after acquiring
+the mutex. The byte is published only after successful ACK, idle
+completion and final time check. Session state retains the sequence,
+generation and last verified indices across successful reads.
+Any protocol/firmware error faults the session and blocks subsequent
+operations without further MMIO. Close serializes with the current
+call and invalidates borrowed mappings; it does not drain firmware,
+unmap resources, or prove physical recovery. The caller must prevent
+new entry before freeing storage. Reinitialization is rejected.
+The host harness now exercises 70 full transactions through actual
+TX/notify/RX/ACK C with fake readl/writel, plus six failure cases and
+close. The fake mutex and barriers do not prove real concurrency or
+silicon ordering. Session and physical-stage objects remain explicit
+compile targets outside the diagnostic archive. No platform caller,
+physical MMIO ownership proof, real firmware response, regulator
+registration, production DT or flashable image is introduced.
