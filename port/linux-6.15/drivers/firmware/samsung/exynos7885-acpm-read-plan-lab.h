@@ -170,4 +170,52 @@ int a7_acpm_prepare_begin_s2mpu08_read(
 	struct a7_acpm_read_plan *out_plan,
 	unsigned int *out_sequence);
 
+/*
+ * Serialized single-owner transaction MODEL. Caller must hold its own lock
+ * and supply observations from ordinary RAM. No live transport or reset.
+ * Initialize to zero only for a fresh, independently established session.
+ * A fault is sticky: no retry or reset API until firmware recovery is proven.
+ */
+#define A7_ACPM_OWNER_IDLE       0U
+#define A7_ACPM_OWNER_PREPARED   1U
+#define A7_ACPM_OWNER_WAITING    2U
+#define A7_ACPM_OWNER_REPLY      3U
+#define A7_ACPM_OWNER_FAULT      4U
+
+struct a7_acpm_read_owner {
+	unsigned int phase;
+	unsigned int generation;
+	unsigned int depth;
+	struct a7_acpm_read_lifecycle life;
+	struct a7_acpm_read_plan plan;
+	struct a7_acpm_reply_decision reply;
+};
+
+int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int type, unsigned int reg, unsigned int tx_front,
+	unsigned int tx_rear, unsigned int rx_front, unsigned int rx_rear,
+	unsigned int now, unsigned int timeout);
+
+/* A failed/ambiguous publication faults the session; no automatic retry. */
+int a7_acpm_owner_dispatched(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed);
+
+/* Accept only a single reply on an exclusively owned, initially empty ring. */
+int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct s2mpu08_a7_acpm_frame *ring,
+	unsigned int count, unsigned int rear, unsigned int front, unsigned int now);
+
+/*
+ * Publish a result only after caller confirms dequeue AND empty TX/RX
+ * observations. The confirmation is a synthetic input, not hardware proof.
+ * A failed confirmation faults the session without publishing output.
+ */
+int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	struct a7_acpm_reply_decision *out);
+
 #endif
