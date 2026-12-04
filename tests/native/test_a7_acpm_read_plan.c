@@ -543,6 +543,10 @@ static void test_serialized_owner(void)
 	/* Independent synthetic sessions for each failure path. */
 	owner = prepared;
 	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 0, 0, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
 	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 120) == -1);
 	assert(owner.phase == A7_ACPM_OWNER_FAULT && owner.life.state == A7_ACPM_WAIT_EXPIRED);
 	owner = prepared;
