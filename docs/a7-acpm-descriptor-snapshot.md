@@ -55,3 +55,22 @@ keeps MMIO out of the decoder. These checks leave live firmware and
 S2MPU08 voltage control untested.
 
 See [firmware integration gates](a7-acpm-firmware-queue-integration-gates.md).
+
+## Bounded single-response observation (read-only)
+
+The previous mailbox and five-object ARM64 builds passed CI runs
+47381845227 and 47381845268. The new a7_acpm_read_single_rx helper
+samples a fresh descriptor, requires previously accepted geometry and
+polling mode, and supports only empty or one-entry RX rings. It samples
+the four payload words twice and revalidates the complete descriptor and
+indices afterward. Idle-only mode rejects nonempty RX before reading any
+payload; the actual platform acquisition uses only this mode, replacing
+its former single post-claim descriptor observation. No runtime
+transaction invokes payload mode yet. The ordinary-RAM test harness covers
+wraparound, torn payload, changed geometry, more than one entry, movement
+after payload reads, unchanged failure outputs and idle-only refusal.
+Regular unittest discovery and integrated Kbuild CI execute this C test.
+Matching observations cannot exclude ABA changes or establish firmware
+ownership or memory ordering. No IRQ clear, RX dequeue, transmission,
+PMIC write or DTS activation has been added. The next runtime step needs
+an independently validated transport, including real locking and ordering.
