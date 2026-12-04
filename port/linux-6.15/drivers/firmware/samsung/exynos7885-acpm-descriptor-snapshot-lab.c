@@ -192,3 +192,63 @@ int a7_acpm_snapshot_pmic_descriptor(
 	return a7_acpm_read_pmic_descriptor(a7_read_ram_word, views, size_bytes,
 					   out);
 }
+
+/* All snapshot fields are 32-bit words; reject an ABI with padding. */
+_Static_assert(sizeof(struct a7_acpm_descriptor_snapshot) == 140,
+	       "snapshot comparison requires contiguous fields");
+
+static int a7_equal_bytes(const void *a, const void *b, unsigned int bytes)
+{
+	const unsigned char *left = a, *right = b;
+	unsigned int i;
+
+	for (i = 0; i < bytes; i++)
+		if (left[i] != right[i])
+			return 0;
+	return 1;
+}
+
+static int a7_same_geometry(const struct a7_acpm_descriptor_snapshot *a,
+			    const struct a7_acpm_descriptor_snapshot *b)
+{
+	return a7_equal_bytes(&a->framework, &b->framework, sizeof(a->framework)) &&
+	       a7_equal_bytes(&a->pmic_channel, &b->pmic_channel, sizeof(a->pmic_channel)) &&
+	       a7_equal_bytes(&a->layout, &b->layout, sizeof(a->layout)) &&
+	       a->descriptor_offset == b->descriptor_offset;
+}
+
+int a7_acpm_read_single_rx(a7_acpm_read_word read_word, void *source,
+	unsigned int size_bytes,
+	const struct a7_acpm_descriptor_snapshot *expected,
+	unsigned int idle_only, struct a7_acpm_rx_observation *out)
+{
+	struct a7_acpm_rx_observation result = {0};
+	struct a7_acpm_descriptor_snapshot after;
+	const struct a7_acpm_descriptor_snapshot *before = &result.snapshot;
+	unsigned int offset;
+
+	if (!expected || !out || idle_only > 1U ||
+	    a7_acpm_read_pmic_descriptor(read_word, source, size_bytes,
+					&result.snapshot) ||
+	    !a7_same_geometry(expected, before) || before->layout.polling != 1U)
+		return A7_ACPM_DESCRIPTOR_SNAPSHOT_ERROR;
+
+	if (before->ap_rx_rear != before->ap_rx_front) {
+		if (idle_only ||
+		    (before->ap_rx_rear + 1U) % before->layout.qlen != before->ap_rx_front)
+			return A7_ACPM_DESCRIPTOR_SNAPSHOT_ERROR;
+		/* The descriptor decoder proved the entire ring disjoint and bounded. */
+		offset = before->layout.ap_rx_base + before->ap_rx_rear * before->layout.mlen;
+		if (offset > size_bytes - sizeof(result.frame) ||
+		    !a7_read_matching_words(read_word, source, offset, result.frame, 4U))
+			return A7_ACPM_DESCRIPTOR_SNAPSHOT_ERROR;
+		result.has_frame = 1U;
+	}
+
+	if (a7_acpm_read_pmic_descriptor(read_word, source, size_bytes, &after) ||
+	    !a7_equal_bytes(before, &after, sizeof(after)))
+		return A7_ACPM_DESCRIPTOR_SNAPSHOT_ERROR;
+
+	*out = result;
+	return 0;
+}
