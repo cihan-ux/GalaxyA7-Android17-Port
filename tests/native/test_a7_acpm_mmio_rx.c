@@ -13,6 +13,7 @@ static struct transport fake;
 static unsigned char mailbox_regs[0x1000];
 static u64 clock_ns;
 static unsigned int mask, inject, sleeps, fail_alloc;
+static unsigned int ack_writes, clear_writes, reassert_writes, arrival, stuck_clear;
 
 static unsigned int readl(const void *ptr)
 {
@@ -49,6 +50,36 @@ static void usleep_range(unsigned int min, unsigned int max)
 
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.c"
 
+static void mb(void) { }
+static void wmb(void) { }
+static void writel(unsigned int value, void *ptr)
+{
+	uintptr_t p = (uintptr_t)ptr;
+	uintptr_t base = (uintptr_t)mailbox_regs;
+	ack_writes++;
+	if (p >= base && p < base + sizeof(mailbox_regs)) {
+		assert(value == PMIC_BIT);
+		if (p - base == 0x20) {
+			clear_writes++;
+			if (!stuck_clear)
+				fake.status &= ~value;
+			if (arrival) {
+				unsigned int front = get(&fake, 0, RX_FRONT);
+				put(&fake, RX_BASE + front * 16U, 0x1234);
+				put(&fake, RX_FRONT, (front + 1U) % DEPTH);
+			}
+		} else {
+			assert(p - base == 0x1c);
+			reassert_writes++;
+			fake.status |= value;
+		}
+		return;
+	}
+	assert(p == (uintptr_t)fake.ram + RX_REAR);
+	put(&fake, RX_REAR, value);
+}
+#include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-ack-lab.c"
+
 static void setup(struct a7_acpm_read_owner *owner,
 		  struct a7_acpm_mmio_tx *tx, struct a7_acpm_mmio_notify *notify)
 {
@@ -62,6 +93,53 @@ static void setup(struct a7_acpm_read_owner *owner,
 	clock_ns = 100000000ULL;
 	mask = PMIC_BIT;
 	inject = sleeps = fail_alloc = 0;
+	ack_writes = clear_writes = reassert_writes = arrival = stuck_clear = 0;
+}
+
+static void test_ack(void)
+{
+	struct a7_acpm_read_owner owner;
+	struct a7_acpm_mmio_tx tx;
+	struct a7_acpm_mmio_notify notify;
+	struct a7_acpm_reply_decision result;
+	const u64 start = 100000000ULL;
+	unsigned int scenario;
+
+	for (scenario = 0; scenario < 7; scenario++) {
+		setup(&owner, &tx, &notify);
+		firmware_reply(&fake, scenario == 6 ? 2U : 0U, 0x55, 0);
+		assert(!a7_acpm_mmio_wait_reply(&notify, &tx, &owner, &fake.geometry, start));
+		memset(&result, 0x5a, sizeof(result));
+		switch (scenario) {
+		case 1: put(&fake, RX_BASE + 3U * 16U, 0x1234); break;
+		case 2: clock_ns = 120000000ULL; break;
+		case 3: arrival = 1; break;
+		case 4: stuck_clear = 1; break;
+		case 5: notify.generation++; break;
+		default: break;
+		}
+		if (scenario == 0 || scenario == 6) {
+			assert(!a7_acpm_mmio_ack_reply(&notify, &tx, &owner, &fake.geometry, start, &result));
+			assert(owner.phase == A7_ACPM_OWNER_IDLE && notify.state == A7_NOTIFY_ACKED);
+			assert(result.firmware_status == (scenario == 6 ? 2U : 0U));
+			assert(result.response_value == (scenario == 6 ? 0U : 0x55U));
+			assert(ack_writes == 2 && clear_writes == 1 && fake.status == OTHER_BIT);
+			assert(get(&fake, 0, RX_REAR) == 0);
+		} else {
+			assert(a7_acpm_mmio_ack_reply(&notify, &tx, &owner, &fake.geometry, start, &result) < 0);
+			assert(owner.phase == A7_ACPM_OWNER_FAULT && notify.state == A7_NOTIFY_FAULT);
+			assert(result.response_value == 0x5a5a5a5aU);
+			if (scenario == 3) {
+				assert(ack_writes == 3 && reassert_writes == 1);
+				assert(fake.status == (OTHER_BIT | PMIC_BIT));
+			} else if (scenario == 4) {
+				assert(ack_writes == 2 && clear_writes == 1);
+			} else {
+				assert(!ack_writes);
+			}
+		}
+	}
+	puts("PASS: seven physical ACK paths on fake MMIO, including arrival race");
 }
 
 int main(void)
@@ -104,5 +182,6 @@ int main(void)
 	clock_ns = start - 1;
 	assert(a7_acpm_mmio_wait_reply(&notify, &tx, &owner, &fake.geometry, start) == -EIO);
 	puts("PASS: eight actual RX polling paths with fake MMIO; no dequeue");
+	test_ack();
 	return 0;
 }
