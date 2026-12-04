@@ -30,3 +30,4 @@ class AcpmMmioRxTests(unittest.TestCase):
             self.assertIn("eight actual RX polling paths", result.stdout)
             self.assertIn("seven physical ACK paths", result.stdout)
             self.assertIn("70 full MMIO session transactions", result.stdout)
+            self.assertIn("MMIO-backed rail query", result.stdout)
