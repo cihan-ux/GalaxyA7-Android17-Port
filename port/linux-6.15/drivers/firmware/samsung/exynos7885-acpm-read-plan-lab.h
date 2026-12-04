@@ -125,6 +125,23 @@ int a7_acpm_advance_read_lifecycle(
 	unsigned int observed_ms);
 
 /*
+ * Return the dequeue proposal from the SAME synthetic ring match that
+ * advances the lifecycle, not a second scan. Output objects must be
+ * distinct and caller-owned; external serialization is required.
+ * On return 0, has_decision is 1 for a matched reply (including firmware
+ * error), otherwise 0 for pending/expired; in the latter case decision
+ * remains untouched. On error or already-done both outputs are untouched.
+ * This does not consume a queue entry or acknowledge any interrupt.
+ */
+int a7_acpm_advance_read_with_decision(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision);
+
+/*
  * Synthetic 1..63 sequence allocator, skipping timed-out IDs.
  * Returns 0 and next sequence, -1 when invalid, pending or exhausted.
  * It never clears quarantine and never modifies the request or firmware.
