@@ -19,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run real native probe and read planner regression tests
-        run: python3 -m unittest tests.test_a7_pmic_channel_probe tests.test_a7_acpm_read_plan -v
+        run: python3 -m unittest tests.test_a7_pmic_channel_probe tests.test_a7_acpm_read_plan tests.test_a7_acpm_descriptor_snapshot -v
       - name: Install ARM64 build dependencies
         run: |
           sudo apt-get update -qq
