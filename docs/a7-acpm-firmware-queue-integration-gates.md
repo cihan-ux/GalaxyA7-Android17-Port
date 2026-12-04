@@ -232,3 +232,26 @@ Both MMIO objects are explicitly compiled but excluded from the
 diagnostic archive. No physical access occurred. Real response polling,
 deadline handling, IRQ acknowledgement, teardown and platform binding
 remain blocked pending review and independent device evidence.
+
+## Isolated RX polling
+
+All six workflows at 4dd603f succeeded, including isolated notification
+compilation in 47397852191. The new RX object takes the same TX/notification
+generation and the monotonic start captured before preparation. It checks
+the existing lifecycle budget both before and after sampling, polls only
+the masked PMIC channel's pending bit, uses the bounded stable descriptor
+and single-frame reader, requires completed TX and matching RX indices,
+and calls the existing owner matcher with ordinary RAM scratch. The
+50–100 us sleep interval is an experimental polling policy, not a
+measured firmware timing requirement. The conservative modular millisecond
+deadline can expire slightly earlier than the nanosecond budget. A timeout
+quarantines the sequence without dequeuing a late frame; invalid state,
+allocation failure or clock regression faults the session. No output
+byte is published, no IRQ is cleared, no rear pointer is advanced.
+The actual RX source is included in a host fake-MMIO C harness with eight
+cases, including success, deadline, late reply, wrong identity, unmasked
+channel, generation mismatch, allocation failure and clock regression.
+CI compiles all three physical-stage objects independently but excludes
+them from the linked diagnostic archive. No live mapping, caller, boot
+artifact or physical execution was added. Physical IRQ ACK and lifetime/
+recovery integration remain unimplemented.
