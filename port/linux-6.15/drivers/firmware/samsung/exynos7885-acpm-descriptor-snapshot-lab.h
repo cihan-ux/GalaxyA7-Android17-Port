@@ -44,4 +44,23 @@ int a7_acpm_snapshot_pmic_descriptor(
 	const unsigned char *first, const unsigned char *second,
 	unsigned int size_bytes, struct a7_acpm_descriptor_snapshot *out);
 
+/*
+ * Sample at most one pending 16-byte AP RX entry, from a fresh descriptor
+ * that must match the previously accepted channel geometry. With idle_only
+ * set, reject a nonempty RX queue before touching its payload. Revalidate
+ * geometry and indices after the two payload observations. No dequeue,
+ * IRQ acknowledgement, synchronization or firmware ownership is implied.
+ * Caller supplies serialization; failure leaves out unchanged.
+ */
+struct a7_acpm_rx_observation {
+	struct a7_acpm_descriptor_snapshot snapshot;
+	unsigned int has_frame;
+	unsigned int frame[4];
+};
+
+int a7_acpm_read_single_rx(a7_acpm_read_word read_word, void *source,
+	unsigned int size_bytes,
+	const struct a7_acpm_descriptor_snapshot *expected,
+	unsigned int idle_only, struct a7_acpm_rx_observation *out);
+
 #endif
