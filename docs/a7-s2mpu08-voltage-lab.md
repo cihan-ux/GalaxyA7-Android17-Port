@@ -44,3 +44,20 @@ The dedicated CI compiles both actual Linux 6.15 AArch64 objects without
 adding either to the kernel's registered drivers. The rev0 coupled
 enable/disable sequence, real ACPM backend and IRQ integration remain
 unimplemented; no new device node is enabled.
+
+## ACPM client bridge
+
+The preceding read adapter and 128-state C test passed ARM64 CI
+(47395827118). The new typed ACPM client replaces the arbitrary regulator
+read callback in the unregistered kernel adapter. It restricts TOP/PMIC
+addresses to the six needed rail registers, requires one newly completed
+owner generation, checks request identity, sequence, terminal state and
+reply status/value, and latches a sticky fault on failed exchange.
+One externally serialized client is required; the adapter mutex only
+serializes queries using that same context. No recovery/reset is exposed.
+The native shared-RAM harness now drives the actual regulator state
+decoder through 14 full simulated ACPM exchanges, including rev0 LDO35
+coupling, then verifies sticky failure after a firmware error. No live
+backend is provided: actual SRAM publication, IRQ ownership and barriers,
+physical firmware response, regulator registration and coupled writes
+remain unresolved. The adapter is still an explicit ARM64 object only.
