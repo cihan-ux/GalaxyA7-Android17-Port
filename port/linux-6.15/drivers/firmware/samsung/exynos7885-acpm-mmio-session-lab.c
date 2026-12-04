@@ -81,7 +81,7 @@ static int session_budget(u64 start, unsigned int timeout)
 	return 0;
 }
 
-int a7_acpm_mmio_session_read(struct a7_acpm_mmio_session *s,
+int a7_acpm_mmio_session_read_locked(struct a7_acpm_mmio_session *s,
 	unsigned int type, unsigned int reg, unsigned int timeout_ms,
 	unsigned char *out)
 {
@@ -99,9 +99,9 @@ int a7_acpm_mmio_session_read(struct a7_acpm_mmio_session *s,
 	       (reg == 0x2dU || reg == 0x4fU || reg == 0x50U ||
 		reg == 0x75U || reg == 0xffU))))
 		return -EINVAL;
-	mutex_lock(&s->lock);
+	lockdep_assert_held(&s->lock);
 	if (s->closed || s->fault)
-		goto unlock;
+		return -EIO;
 	start = ktime_get_ns();
 	if (session_idle(s, &fresh) ||
 	    a7_acpm_owner_prepare(&s->owner, &fresh.framework, &fresh.pmic_channel,
@@ -144,11 +144,23 @@ int a7_acpm_mmio_session_read(struct a7_acpm_mmio_session *s,
 	if (ret)
 		goto fault;
 	*out = (unsigned char)result.response_value;
-	goto unlock;
+	return 0;
 fault:
 	s->fault = 1U;
 	s->owner.phase = A7_ACPM_OWNER_FAULT;
-unlock:
+	return ret;
+}
+
+int a7_acpm_mmio_session_read(struct a7_acpm_mmio_session *s,
+	unsigned int type, unsigned int reg, unsigned int timeout_ms,
+	unsigned char *out)
+{
+	int ret;
+
+	if (!s || !s->initialized)
+		return -EINVAL;
+	mutex_lock(&s->lock);
+	ret = a7_acpm_mmio_session_read_locked(s, type, reg, timeout_ms, out);
 	mutex_unlock(&s->lock);
 	return ret;
 }
