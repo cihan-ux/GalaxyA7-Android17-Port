@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * A7 revision-specific board mapping, compiler-only research.
+ * Source: exynos7885-dev/kernel_samsung_exynos7885 at
+ * 6020dfa8315134187f07ca903c9d2ed7ee0256f5.
+ * Modern SoC: Mollomm1/linux-exynos7885 at c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c.
+ * No memory map, bootargs, power rail enablement or physical validation.
+ */
+#include "exynos7885-a7y18lte.dts"
+
+&oscclk {
+	clock-frequency = <26000000>;
+};
+
+/* Legacy serial_2 at 0x13820000 is UART logging. No console enabled. */
+&serial_2 {
+	status = "disabled";
+};
+
+/* Legacy touchscreen bus at 0x13870000. Power and driver not validated. */
+&i2c_4 {
+	clock-frequency = <400000>;
+	status = "disabled";
+};
