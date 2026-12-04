@@ -130,3 +130,24 @@ The next implementation dependency is a serialized PMIC read transaction
 using the already-tested read-frame/queue helpers, with actual timeout,
 firmware response and IRQ ownership handling. Channel acquisition alone
 does not establish usable S2MPU08 voltage control or an Android 17 boot.
+
+## Follow-up: retain validated private channel state and reject observed ring movement
+
+The earlier probe checked descriptors and empty queues before and after
+mailbox acquisition but accepted an empty ring whose front and rear had
+both advanced. That is a detectable observation change during acquisition,
+even if it does not prove which participant caused it. The experimental
+probe now compares all four ring indices across the two validated snapshots
+and fails with EIO if any moved. The persistent private allocation retains
+the acquired mailbox and initial descriptor snapshot only after the
+second validation. The diagnostic-only path retains no mailbox.
+
+Native host harness adds three failure cases (empty TX advanced, empty
+RX advanced, RX becomes nonempty), checks private channel retention on
+success and no publication on failure. Existing cleanup behavior remains.
+The resulting 16-case harness runs actual probe C with stubbed kernel APIs.
+A full cycle between samples can still escape detection; neither unchanged
+indices nor an acquired mailbox establishes firmware synchronization.
+No transaction, SRAM write, IRQ handling, regulator enable, production DTS
+or bootable Image is added. Actual AArch64 compilation of this new delta
+and live firmware validation remain outstanding.
