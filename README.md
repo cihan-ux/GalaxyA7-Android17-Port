@@ -55,11 +55,14 @@ A first LineageOS 24.0 **device-tree source delta** lives under
 [`port/lineage-24.0/device/samsung/a7y18lte/`](port/lineage-24.0/device/samsung/a7y18lte/).
 It stages a release-aware Android 17 product/lunch definition and SM-A750F's original Android 8 (API 26) shipping level. The older device tree uses API 28; the vendor compatibility implications are unverified. See [product notes](docs/android17-product-stage.md).
 
+The A7 Samsung boot/recovery packaging is now connected to the normal LineageOS build hook and reproduces the October reference images in a host Make harness. The modern-kernel packaging attempt currently stops on the missing A7 revision-00 DTB. See the [cross-chat continuation log](docs/android17-continuation-log.md) for exact results, the next blocker, and checks already completed.
+
 **No complete Android 17 checkout, assembled SELinux/VINTF validation, ROM image or on-device boot exists.** Kernel modernization, FCM 3, vendor provenance and SELinux forward-port gaps remain.
 
 ## Milestones and next engineering work
 
-See the [evidence-based milestone tracker](docs/android17-milestones.md),
+See the [cross-chat continuation log](docs/android17-continuation-log.md),
+[evidence-based milestone tracker](docs/android17-milestones.md),
 [kernel build evidence](docs/first-build-execution-plan.md) and
 [Android 17 loader gate](docs/android17-netbpf-kernel-gate.md).
 Next steps are to evaluate a credible Exynos7885-capable modern kernel,

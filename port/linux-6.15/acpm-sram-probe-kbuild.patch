@@ -1,0 +1,29 @@
+diff --git a/drivers/firmware/samsung/Kconfig b/drivers/firmware/samsung/Kconfig
+--- a/drivers/firmware/samsung/Kconfig
++++ b/drivers/firmware/samsung/Kconfig
+@@ -1,3 +1,13 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+-
++
++config EXYNOS7885_ACPM_SRAM_PROBE
++	bool "Exynos7885 Galaxy A7 read-only ACPM SRAM probe"
++	depends on ARCH_EXYNOS && OF
++	help
++	  Compile a diagnostic that samples the firmware prefix and PMIC
++	  channel descriptor on the Galaxy A7. The driver requires a
++	  separately enabled research device tree node. It does not send
++	  mailbox messages or provide an ACPM regulator transport.
++	  If unsure, say N.
++
+ config EXYNOS_ACPM_PROTOCOL
+diff --git a/drivers/firmware/samsung/Makefile b/drivers/firmware/samsung/Makefile
+--- a/drivers/firmware/samsung/Makefile
++++ b/drivers/firmware/samsung/Makefile
+@@ -3,2 +3,7 @@
+ acpm-protocol-objs			:= exynos-acpm.o exynos-acpm-pmic.o
+ obj-$(CONFIG_EXYNOS_ACPM_PROTOCOL)	+= acpm-protocol.o
++
++exynos7885-acpm-sram-diagnostic-y := exynos7885-acpm-sram-probe.o \
++	exynos7885-acpm-descriptor-snapshot-lab.o \
++	exynos7885-acpm-sram-abi-lab.o
++obj-$(CONFIG_EXYNOS7885_ACPM_SRAM_PROBE) += exynos7885-acpm-sram-diagnostic.o
