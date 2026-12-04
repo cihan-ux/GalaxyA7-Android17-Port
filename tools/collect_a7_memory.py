@@ -10,7 +10,8 @@ import sys
 
 ROOT = "/proc/device-tree"
 MAX_PROPERTY = 4096
-MAX_NODES = 128
+MAX_NODES = 512
+MAX_LISTING = 64 * 1024
 NODE = re.compile(r"#?[A-Za-z0-9_,.+-]{1,80}(?:@[0-9A-Fa-fxX,]{1,24})?")
 KNOWN_RESERVED = {"framebuffer", "dram_test", "modem_if", "cp_ram_logging",
                   "gnss_if", "sec_debug_magic", "tima_region", "seclog_mem",
@@ -37,7 +38,7 @@ def ranges(data, address_cells, size_cells):
     return result
 
 def list_names(data):
-    if data is None or len(data) > MAX_PROPERTY:
+    if data is None or len(data) > MAX_LISTING:
         raise ValueError("node listing unavailable")
     names = data.decode("ascii").splitlines()
     if len(names) > MAX_NODES or len(set(names)) != len(names) or any(
@@ -149,7 +150,7 @@ def main():
         try:
             p = subprocess.run([args.adb, "-d", "exec-out", "ls", "-1", "'" + path + "'"],
                                capture_output=True, timeout=10)
-            return p.stdout if p.returncode == 0 and len(p.stdout) <= MAX_PROPERTY else None
+            return p.stdout if p.returncode == 0 and len(p.stdout) <= MAX_LISTING else None
         except (OSError, subprocess.TimeoutExpired):
             return None
     try:
