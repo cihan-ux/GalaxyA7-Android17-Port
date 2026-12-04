@@ -115,3 +115,17 @@ verify the exact recovery and stock restoration procedure and obtain explicit
 phone-write approval. Next external input is the sanitized diagnostic JSON;
 next off-device engineering is the missing legacy VNDK/linker/ABI closure
 and a viable kernel/BPF implementation while preserving enforcing checks.
+
+## Physical-device diagnostic follow-up (2026-12-04)
+
+Owner-reported, not independently collected: fixed SYSTEM/VENDOR/ODM/BOOT/RECOVERY; EXT4 system/vendor/ODM; early kernel mounts for system/vendor; userdata forceencrypt=footer; non-updatable APEX property; Binder IPC and binder/hwbinder/vndbinder, ashmem, seccomp and CONFIG_BPF enabled; BPF_SYSCALL, BPF_JIT and OVERLAY_FS disabled. Root access was not detected. Raw local files have not been inspected here.
+
+CONFIG_BPF is not equivalent to a usable bpf() syscall or JIT. The reviewed GSI loader rejects the 4.4 kernel independently of these flags. Do not merely flip flags or spoof kernel versions. Audit the maintained kernel path for verifier, map/program types, helpers, cgroup/network attach support, bpffs, JIT, SELinux and runtime loader compatibility. Keep the 6.15 prototype separate from a working device baseline; it has not booted the phone.
+
+The collector now attempts the physical SYSTEM by-name alias and reads the resolved partition's sysfs size (512-byte sectors), rejecting conflicting aliases, virtual devices and malformed values. Permission failures remain unknown. It exports no raw block names. Existing df remains a filesystem capacity only. The additional configuration fields are allowlisted. The preparation report adds explicit BPF flags and rejects size claims without reviewed provenance. No size has yet been measured on the handset.
+
+Raw EXT4 is an inspection candidate, not a selected flash format. The pinned image's raw length is 2,400,296,960 bytes; even if it fits, reserve/AVB/footer requirements and boot ramdisk/root layout need verification. Fixed A-only is not proof of an a-style GSI; inspect init and mount handoff, Binder/userspace ABI and VNDKLite separately. Do not repartition, change userdata encryption, disable verified boot, or use overlayfs as a substitute for correct root layout. Non-updatable APEX on stock does not prove that Android 17 APEX packages can activate.
+
+Upstream references: https://source.android.com/docs/core/tests/vts/gsi ; https://source.android.com/docs/core/architecture/partitions/system-as-root ; https://android.googlesource.com/platform/packages/modules/Connectivity/+/5f020a5ab853acf2a5a3ece263de716987c3f0d0/bpf/loader/NetBpfLoad.cpp .
+
+Re-run the sanitized collector using a new output filename. Test coverage added for valid/ambiguous physical geometry and disabled BPF flags; actual handset and full regression execution pending.
