@@ -1,0 +1,89 @@
+name: A7 three revision device trees (DISABLED HARDWARE)
+'on':
+  pull_request:
+    paths:
+      - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
+      - '.github/workflows/a7-board-revision-dtb-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  a7-revision-dtb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev device-tree-compiler
+      - name: Fetch pinned kernel
+        run: |
+          set -euo pipefail
+          git init kernel
+          git -C kernel remote add origin https://github.com/Mollomm1/linux-exynos7885.git
+          git -C kernel -c protocol.version=2 fetch --depth 1 --filter=blob:none origin c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+          git -C kernel checkout --detach FETCH_HEAD
+          test "$(git -C kernel rev-parse HEAD)" = c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+      - name: Verify historical revision and bus evidence
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/exynos7885-dev/kernel_samsung_exynos7885/6020dfa8315134187f07ca903c9d2ed7ee0256f5/arch/arm64/boot/dts/exynos
+          for rev in 00 01 03; do
+            curl -fLsS --retry 2 "$base/exynos7885-a7y18lte_eur_open_$rev.dts" -o "$RUNNER_TEMP/a7-$rev.dts"
+          done
+          curl -fLsS --retry 2 "$base/exynos7885-a7y18lte_common.dtsi" -o "$RUNNER_TEMP/a7-common.dtsi"
+          grep -Fq 'model_info-hw_rev = <0>;' "$RUNNER_TEMP/a7-00.dts"
+          grep -Fq 'model_info-hw_rev_end = <0>;' "$RUNNER_TEMP/a7-00.dts"
+          grep -Fq 'model_info-hw_rev = <1>;' "$RUNNER_TEMP/a7-01.dts"
+          grep -Fq 'model_info-hw_rev_end = <2>;' "$RUNNER_TEMP/a7-01.dts"
+          grep -Fq 'model_info-hw_rev = <3>;' "$RUNNER_TEMP/a7-03.dts"
+          grep -Fq 'model_info-hw_rev_end = <255>;' "$RUNNER_TEMP/a7-03.dts"
+          grep -Fq 'touchscreen@48' "$RUNNER_TEMP/a7-00.dts"
+          grep -Fq '"sec,sec_ts"' "$RUNNER_TEMP/a7-00.dts"
+          grep -Fq 'touchscreen@50' "$RUNNER_TEMP/a7-01.dts"
+          grep -Fq 'touchscreen@50' "$RUNNER_TEMP/a7-03.dts"
+          grep -Fq '"imagis,ist40xx-ts"' "$RUNNER_TEMP/a7-common.dtsi"
+          grep -Fq 'i2c_4:i2c@13870000' "$RUNNER_TEMP/a7-common.dtsi"
+          grep -Fq 'serial_2: uart@13820000' "$RUNNER_TEMP/a7-common.dtsi"
+          grep -Fq 'clock-frequency = <26000000>;' "$RUNNER_TEMP/a7-common.dtsi"
+          grep -Fq 'samsung,i2c-max-bus-freq = <400000>;' "$RUNNER_TEMP/a7-common.dtsi"
+      - name: Stage and compile three research DTBs
+        run: |
+          set -euo pipefail
+          src=port/linux-6.15/arch/arm64/boot/dts/exynos
+          dest=kernel/arch/arm64/boot/dts/exynos
+          cp "$src/exynos7885-a7y18lte.dts" "$src/exynos7885-a7y18lte-revision-lab.dtsi" "$dest/"
+          for rev in 00 01 03; do
+            cp "$src/exynos7885-a7y18lte-rev$rev-lab.dts" "$dest/"
+          done
+          make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 defconfig
+          for rev in 00 01 03; do
+            make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j2 "exynos/exynos7885-a7y18lte-rev$rev-lab.dtb"
+          done
+      - name: Verify compiled identities and disabled peripherals
+        run: |
+          set -euo pipefail
+          for spec in '00 0 0 48 sec,sec_ts' '01 1 2 50 imagis,ist40xx-ts' '03 3 255 50 imagis,ist40xx-ts'; do
+            read -r rev low high addr touch <<< "$spec"
+            dtb="out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev$rev-lab.dtb"
+            test "$(fdtget -t s "$dtb" / compatible)" = 'samsung,a7y18lte samsung,exynos7885'
+            test "$(fdtget -t s "$dtb" / model)" = "Samsung Galaxy A7 (2018) SM-A750F rev$rev (research-only)"
+            test "$(fdtget -t u "$dtb" / model_info-chip)" = 7885
+            test "$(fdtget -t u "$dtb" / model_info-hw_rev)" = "$low"
+            test "$(fdtget -t u "$dtb" / model_info-hw_rev_end)" = "$high"
+            bus=/soc@0/i2c@13870000
+            test "$(fdtget -t s "$dtb" "$bus" status)" = disabled
+            test "$(fdtget -t u "$dtb" "$bus" clock-frequency)" = 400000
+            test "$(fdtget -t s "$dtb" "$bus/touchscreen@$addr" compatible)" = "$touch"
+            test "$(fdtget -t x "$dtb" "$bus/touchscreen@$addr" reg)" = "$addr"
+            test "$(fdtget -t s "$dtb" "$bus/touchscreen@$addr" status)" = disabled
+            test "$(fdtget -t s "$dtb" /soc@0/serial@13820000 status)" = disabled
+            test "$(fdtget -t s "$dtb" /soc@0/mmc@13500000 status)" = disabled
+            ! fdtget -l "$dtb" / | grep -Eq '^memory(@|$)'
+            ! fdtget -t s "$dtb" /chosen bootargs 2>/dev/null | grep -Eq 'androidboot.selinux=permissive'
+            sha256sum "$dtb"
+          done
+          echo 'Three separately identified A7 revision lab DTBs; UART, eMMC and touchscreen disabled. NOT bootable or flashable.' >> "$GITHUB_STEP_SUMMARY"
