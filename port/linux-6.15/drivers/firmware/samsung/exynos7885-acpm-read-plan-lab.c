@@ -413,3 +413,95 @@ int a7_acpm_prepare_begin_s2mpu08_read(
 	*out_sequence = seq;
 	return 0;
 }
+
+/* Higher-level serialized ownership model; all I/O remains external. */
+int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int type, unsigned int reg, unsigned int tx_front,
+	unsigned int tx_rear, unsigned int rx_front, unsigned int rx_rear,
+	unsigned int now, unsigned int timeout)
+{
+	struct a7_acpm_read_owner next;
+	unsigned int seq;
+
+	if (!owner || !channel || owner->phase != A7_ACPM_OWNER_IDLE ||
+	    owner->generation == ~0U ||
+	    tx_front != tx_rear || rx_front != rx_rear ||
+	    rx_front >= channel->ch.q_len)
+		return A7_ACPM_READ_PLAN_ERROR;
+	next = *owner;
+	if (a7_acpm_prepare_begin_s2mpu08_read(fw, channel, type, reg,
+			next.life.sequence, tx_front, tx_rear, now, timeout,
+			&next.life, &next.plan, &seq))
+		return A7_ACPM_READ_PLAN_ERROR;
+	next.generation++;
+	next.depth = channel->ch.q_len;
+	next.phase = A7_ACPM_OWNER_PREPARED;
+	*owner = next;
+	return 0;
+}
+
+int a7_acpm_owner_dispatched(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed)
+{
+	if (!owner || owner->phase != A7_ACPM_OWNER_PREPARED ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	owner->phase = confirmed == 1U ? A7_ACPM_OWNER_WAITING : A7_ACPM_OWNER_FAULT;
+	return confirmed == 1U ? 0 : A7_ACPM_READ_PLAN_ERROR;
+}
+
+int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct s2mpu08_a7_acpm_frame *ring,
+	unsigned int count, unsigned int rear, unsigned int front, unsigned int now)
+{
+	unsigned int has = 0;
+	int ret;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_WAITING ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	if (count != owner->depth || count < 2 || rear >= count || front >= count ||
+	    !ring || (rear != front && (rear + 1U) % count != front))
+		goto fault;
+	ret = a7_acpm_advance_read_with_decision(&owner->life, &owner->plan,
+		ring, count, rear, front, now, &owner->reply, &has);
+	if (ret || owner->life.state == A7_ACPM_WAIT_EXPIRED)
+		goto fault;
+	if (has) {
+		if (owner->reply.matched_index != rear ||
+		    owner->reply.next_rear != front ||
+		    owner->reply.requires_rear_swap)
+			goto fault;
+		owner->phase = A7_ACPM_OWNER_REPLY;
+	} else if (rear != front) {
+		/* Unexpected identity on an exclusively owned ring. */
+		goto fault;
+	}
+	return 0;
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
+}
+
+int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	struct a7_acpm_reply_decision *out)
+{
+	if (!owner || !out || owner->phase != A7_ACPM_OWNER_REPLY ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	if (confirmed != 1U || tx_front != tx_rear ||
+	    tx_front != owner->plan.next_front || tx_front >= owner->depth ||
+	    rx_front != rx_rear || rx_front != owner->reply.next_rear ||
+	    rx_front >= owner->depth) {
+		owner->phase = A7_ACPM_OWNER_FAULT;
+		return A7_ACPM_READ_PLAN_ERROR;
+	}
+	*out = owner->reply;
+	owner->phase = A7_ACPM_OWNER_IDLE;
+	return 0;
+}
