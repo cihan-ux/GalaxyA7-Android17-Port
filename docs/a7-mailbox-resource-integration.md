@@ -77,3 +77,56 @@ No DTS nodes were enabled, no SRAM/PMIC transactions ran, and no phone
 operations were performed. The next gate remains real protocol/firmware
 integration followed by a model-correct bootable kernel/DTB and authorized
 handset testing.
+
+## Implemented follow-up: one PMIC client after descriptor validation
+
+The existing read-only SRAM probe now has a separate experimental compatible,
+`samsung,exynos7885-acpm-pmic-channel-probe`. This is an A7-specific
+initialization path alongside the diagnostic; the generic GS101 protocol is
+unchanged. No DTS uses or enables this new compatible.
+
+Before mapping SRAM, the new mode requires exactly one mailbox specifier,
+one argument equal to channel 2, and the A7 prototype provider compatible.
+It reuses the existing bounded descriptor decoder, including firmware prefix,
+queue geometry, disjoint-memory and index checks. Both queues must be empty
+before allocation. The mode makes exactly one `mbox_request_channel()` call
+with a persistent devm-allocated client; it never iterates over the firmware
+channel count. Deferred probe and mailbox allocation errors propagate.
+
+A devres cleanup action releases the mailbox on a later probe error or device
+removal. A second descriptor sample after allocation rejects changed firmware
+geometry and nonempty queues. These stable observations are not a firmware
+lock or proof of physical ownership. The driver sends no mailbox message,
+writes no SRAM and registers no regulator/ACPM PMIC operations. A functioning
+transaction path is still required.
+
+The prior December 1 descriptor/probe and boot packaging commits from local
+branch `work/a7-acpm-sram-probe` were merged into this working branch before
+the change. They were reused rather than reconstructed. Kconfig now requires
+MAILBOX because the probe object references the mailbox client API.
+
+The initial direct composite-object target had no Kbuild rule. The corrected
+`drivers/firmware/samsung/built-in.a` target succeeded and the archive contains
+the probe, descriptor and SRAM-ABI AArch64 objects. Direct archive invocation
+emitted an overriding-recipe warning; it did not prevent compilation/archive
+creation. The probe object's observed SHA-256 is
+`1ac03581ce5950eda19108f6e382e53392c0d46b3fc8730d770b7c9b7da8a241`.
+The existing config/output tree and toolchain were reused. A full Image was
+not rebuilt and the on-disk earlier Image does not contain this new change.
+
+`tests/native/test_a7_pmic_channel_probe.c` compiles the **actual probe C and
+descriptor decoder** with host kernel API stubs. Thirteen scenarios cover:
+single successful allocation/persistent client, wrong machine, extra DT
+specifier, wrong channel, wrong provider, extra memory resource, malformed
+descriptor, busy queue, deferred mailbox, cleanup-registration failure,
+invalid descriptor after allocation, valid-but-changed geometry after
+allocation, and the old diagnostic mode making no mailbox request. The
+harness explicitly simulates driver-core devres cleanup after return.
+This tests the implementation's decisions; it does not execute the real
+kernel mailbox framework, locks, DT parser, MMIO, interrupts or firmware.
+
+All **357 Python tests** passed locally, including that native harness.
+The next implementation dependency is a serialized PMIC read transaction
+using the already-tested read-frame/queue helpers, with actual timeout,
+firmware response and IRQ ownership handling. Channel acquisition alone
+does not establish usable S2MPU08 voltage control or an Android 17 boot.

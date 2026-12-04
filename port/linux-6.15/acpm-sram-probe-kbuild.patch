@@ -7,11 +7,11 @@ diff --git a/drivers/firmware/samsung/Kconfig b/drivers/firmware/samsung/Kconfig
 +
 +config EXYNOS7885_ACPM_SRAM_PROBE
 +	bool "Exynos7885 Galaxy A7 read-only ACPM SRAM probe"
-+	depends on ARCH_EXYNOS && OF
++	depends on ARCH_EXYNOS && OF && MAILBOX
 +	help
 +	  Compile a diagnostic that samples the firmware prefix and PMIC
-+	  channel descriptor on the Galaxy A7. The driver requires a
-+	  separately enabled research device tree node. It does not send
++	  channel descriptor. Another probe mode claims PMIC channel 2.
++	  A separately enabled research DT node is required. This sends no
 +	  mailbox messages or provide an ACPM regulator transport.
 +	  If unsure, say N.
 +

@@ -1,18 +1,25 @@
 # Android 17 A7 port: continuation log
 
-**Updated:** 2026-12-01
+**Updated:** 2026-12-04
 
 **Goal:** build a flashable LineageOS 24.0 (Android 17) test ROM and reach the
 home screen on the exact Galaxy A7 (2018).
-**Current state:** boot/recovery build-rule integration is implemented and
+**Current state:** a prebuilt Android 17 / SDK 37 ext4 GSI was downloaded and
+checksum-verified. Its first BPF kernel gate rejects the working 4.4.302
+kernel. The modern-kernel SRAM probe now has an A7 PMIC-only single-mailbox
+acquisition mode, compiled as an AArch64 object and tested with host stubs;
+it sends no messages. Boot/recovery build-rule integration is implemented and
 verified against the old reference images. The first modern-kernel image
 attempt is blocked because the three boot-capable A7 DTBs are not yet present
 in the Linux 6.15 source. No Android 17 ROM has been built or flashed.
 
 ## Read this first in a new chat
 
-Continue from this file and `docs/android17-product-stage.md`. The repository
-is `work/a7-acpm-sram-probe`; the target is LineageOS `lineage-24.0`, which
+Continue from [the GSI assessment](android17-prebuilt-gsi-assessment.md) and
+[the PMIC channel checkpoint](a7-mailbox-resource-integration.md), then the
+earlier evidence below. The active branch is `work/a7-gsi-compatibility`,
+draft PR #3. Prior local work from `work/a7-acpm-sram-probe` is merged and
+preserved. The target is LineageOS `lineage-24.0`, which
 the inspected manifest maps to AOSP `android-17.0.0_r1`. The exact phone
 variant is Samsung Galaxy A7 (2018) **SM-A750F**, codename **`a7y18lte`**,
 Exynos 7885. The user confirmed LineageOS 18.1 works on this handset. The
