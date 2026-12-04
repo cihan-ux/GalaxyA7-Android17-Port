@@ -30,6 +30,23 @@ files are a **delta** to stage in a future checkout at
 A LineageOS 24.0 target manifest is described in
 [Android 17 source compatibility](android17-source-compatibility.md).
 
+## Build-host target-selection preflight (2026-12-04)
+
+The read-only preflight was run against `/workspace` with its existing-checkout
+mode and the documented 400 GiB disk / 64 GiB RAM build thresholds. It exited
+1: only **3.51 GiB free**, **8.0 GiB effective host RAM**, and 3 CPUs are
+available; `repo` is absent and the Android platform checkout paths, including
+`.repo/manifest.xml` and `build/envsetup.sh`, are missing. The staged A7 files
+in this research repository are not an Android platform checkout. The user's
+4 GiB phone RAM is separate from the build host budget.
+
+Therefore no real `source build/envsetup.sh` or
+`lunch lineage_a7y18lte-trunk_staging-userdebug` was run. The preflight's matching
+`AndroidProducts.mk` declaration is only source discovery. It does not prove
+that `lunch` succeeds or that `get_build_var TARGET_PRODUCT` returns
+`lineage_a7y18lte`; this distinction is now explicit in its JSON report and
+covered by an offline regression test.
+
 ## Explicit kernel / vendor / SELinux blockers
 
 | Subsystem | What source actually proves | Still required |
