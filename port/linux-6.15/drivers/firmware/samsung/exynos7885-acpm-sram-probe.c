@@ -142,6 +142,9 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 				     "invalid or unstable ACPM channel 2 descriptor\n");
 
 	if (claim_channel) {
+		/* Only the source-backed polling contract is in scope. */
+		if (snapshot.layout.polling != 1U)
+			return dev_err_probe(dev, -EOPNOTSUPP, "ACPM PMIC polling mode required\n");
 		if (!exynos7885_acpm_queues_empty(&snapshot))
 			return dev_err_probe(dev, -EBUSY, "ACPM PMIC queues are not idle\n");
 
