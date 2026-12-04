@@ -193,6 +193,7 @@ struct a7_acpm_read_owner {
 	struct a7_acpm_read_lifecycle life;
 	struct a7_acpm_read_plan plan;
 	struct a7_acpm_reply_decision reply;
+	struct s2mpu08_a7_acpm_frame accepted_frame;
 };
 
 int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
@@ -249,5 +250,37 @@ int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
 	unsigned int tx_front, unsigned int tx_rear,
 	unsigned int rx_front, unsigned int rx_rear,
 	a7_acpm_tx_sink sink, void *context);
+
+/* Read-only snapshots of mock transport state; no physical registers. */
+struct a7_acpm_ack_sample {
+	unsigned int tx_front, tx_rear, rx_front, rx_rear;
+	unsigned int status;
+	struct s2mpu08_a7_acpm_frame frame;
+};
+enum a7_acpm_ack_event {
+	A7_ACPM_ACK_ORDER_READ,
+	A7_ACPM_ACK_REAR,
+	A7_ACPM_ACK_ORDER_REAR,
+	A7_ACPM_ACK_CLEAR,
+	A7_ACPM_ACK_REASSERT,
+	A7_ACPM_ACK_ORDER_IRQ
+};
+typedef int (*a7_acpm_ack_sink)(void *context, enum a7_acpm_ack_event event,
+	unsigned int offset, unsigned int value);
+typedef int (*a7_acpm_ack_reader)(void *context, struct a7_acpm_ack_sample *out);
+
+/*
+ * Rehearse single-reply dequeue and interrupt acknowledgement in ordinary
+ * RAM. Samples must be fresh and geometry unchanged from prepare; caller
+ * owns serialization and must not supply a hardware backend. ORDER events
+ * are requirements markers, not memory barriers. A reply arriving during
+ * clear is reasserted in the model and faults this single-owner session.
+ * Failed/ambiguous events never publish the result or allow automatic retry.
+ */
+int a7_acpm_owner_ack_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	a7_acpm_ack_reader sample, a7_acpm_ack_sink sink, void *context,
+	struct a7_acpm_reply_decision *out);
 
 #endif
