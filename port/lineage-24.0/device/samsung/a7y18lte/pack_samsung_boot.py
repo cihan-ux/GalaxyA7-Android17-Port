@@ -16,6 +16,7 @@ SAMSUNG_TRAILER = b"SEANDROIDENFORCE"
 DTBH_HEADER = struct.Struct("<4sII")
 DTBH_ENTRY = struct.Struct("<8I")
 DTBH_A7_REFERENCE_SELECTOR = (7885, 20646, 0x217584DA)
+DTBH_A7_REVISION_RANGES = ((0, 0), (1, 2), (3, 255))
 BOOT_ID_OFFSET = 576
 DT_SIZE_OFFSET = 40
 
@@ -24,7 +25,7 @@ def round_to_page(size):
     return (size + PAGE_SIZE - 1) // PAGE_SIZE * PAGE_SIZE
 
 
-def validate_dtbh(dtbh):
+def validate_dtbh(dtbh, *, require_all_revisions=False):
     if len(dtbh) < PAGE_SIZE or len(dtbh) % PAGE_SIZE:
         raise ValueError("Samsung DTBH must be page aligned")
     magic, version, count = DTBH_HEADER.unpack_from(dtbh)
@@ -32,6 +33,8 @@ def validate_dtbh(dtbh):
     if magic != b"DTBH" or version != 2 or not count or table_end > PAGE_SIZE:
         raise ValueError("Expected a Samsung DTBH v2 table")
     ranges = []
+    revisions = []
+    payloads = set()
     for index in range(count):
         entry = DTBH_ENTRY.unpack_from(dtbh, DTBH_HEADER.size + index * DTBH_ENTRY.size)
         first_rev, last_rev, offset, size = entry[3:7]
@@ -44,12 +47,19 @@ def validate_dtbh(dtbh):
         if fdt_magic != 0xD00DFEED or not 40 <= fdt_size <= size:
             raise ValueError("DTBH entry does not contain a complete FDT")
         ranges.append((offset, end))
+        revisions.append((first_rev, last_rev))
+        payloads.add(hashlib.sha256(memoryview(dtbh)[offset:offset + fdt_size]).digest())
     ranges.sort()
     if any(left[1] > right[0] for left, right in zip(ranges, ranges[1:])):
         raise ValueError("DTBH device-tree ranges overlap")
+    if require_all_revisions:
+        if tuple(sorted(revisions)) != DTBH_A7_REVISION_RANGES:
+            raise ValueError("A7 DTBH must contain exactly revision ranges 0..0, 1..2 and 3..255")
+        if len(payloads) != len(DTBH_A7_REVISION_RANGES):
+            raise ValueError("A7 DTBH must contain three distinct FDT payloads; no duplicated lab DTBs")
 
 
-def pack_boot(image, dtbh, partition_size=BOOT_LIMIT):
+def pack_boot(image, dtbh, partition_size=BOOT_LIMIT, *, require_all_revisions=False):
     total = len(image) + len(dtbh) + len(SAMSUNG_TRAILER)
     if total > partition_size:
         raise ValueError(f"Packed boot image would be {total} bytes, limit is {partition_size}")
@@ -64,7 +74,7 @@ def pack_boot(image, dtbh, partition_size=BOOT_LIMIT):
         raise ValueError("Expected an unsigned AOSP boot v0 image with A7 page size")
     if kernel_size < 64 or image[PAGE_SIZE + 56:PAGE_SIZE + 60] != b"ARM\x64":
         raise ValueError("Expected an uncompressed ARM64 kernel Image")
-    validate_dtbh(dtbh)
+    validate_dtbh(dtbh, require_all_revisions=require_all_revisions)
 
     # The legacy Samsung SHA-1 ID covers each payload and its LE32 length.
     digest = hashlib.sha1()
@@ -86,6 +96,8 @@ def main():
     parser.add_argument("dtbh", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--partition-size", type=int, default=BOOT_LIMIT)
+    parser.add_argument("--require-all-revisions", action="store_true",
+                        help="Require exact A7 reference revision coverage and distinct FDTs")
     args = parser.parse_args()
     try:
         if args.output.resolve() in {args.boot_v0.resolve(), args.dtbh.resolve()}:
@@ -94,7 +106,8 @@ def main():
                 len(SAMSUNG_TRAILER) > args.partition_size):
             raise ValueError(f"Packed boot image exceeds the {args.partition_size}-byte limit")
         packed = pack_boot(args.boot_v0.read_bytes(), args.dtbh.read_bytes(),
-                           args.partition_size)
+                           args.partition_size,
+                           require_all_revisions=args.require_all_revisions)
         with tempfile.NamedTemporaryFile(dir=args.output.parent) as output:
             output.write(packed)
             output.flush()
