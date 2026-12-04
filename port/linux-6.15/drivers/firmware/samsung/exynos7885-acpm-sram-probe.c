@@ -18,6 +18,8 @@
 struct exynos7885_acpm_sram {
 	void __iomem *base;
 	struct mbox_client client;
+	struct mbox_chan *pmic_channel;
+	struct a7_acpm_descriptor_snapshot initial_snapshot;
 };
 
 static int exynos7885_acpm_check_mailbox(struct device *dev)
@@ -48,6 +50,20 @@ static bool exynos7885_acpm_queues_empty(
 {
 	return snapshot->ap_tx_front == snapshot->ap_tx_rear &&
 	       snapshot->ap_rx_front == snapshot->ap_rx_rear;
+}
+
+/* Empty before and after is not enough: the rings could have advanced
+ * during allocation. Reject any observed index movement as well.
+ * Matching observations still do not provide a firmware ownership lock.
+ */
+static bool exynos7885_acpm_same_indices(
+			const struct a7_acpm_descriptor_snapshot *before,
+			const struct a7_acpm_descriptor_snapshot *after)
+{
+	return before->ap_tx_front == after->ap_tx_front &&
+	       before->ap_tx_rear == after->ap_tx_rear &&
+	       before->ap_rx_front == after->ap_rx_front &&
+	       before->ap_rx_rear == after->ap_rx_rear;
 }
 
 static unsigned int exynos7885_acpm_read_word(void *source,
@@ -120,9 +136,13 @@ static int exynos7885_acpm_sram_probe(struct platform_device *pdev)
 		if (a7_acpm_read_pmic_descriptor(exynos7885_acpm_read_word, sram,
 				A7_ACPM_SRAM_BYTES, &after) ||
 		    !exynos7885_acpm_queues_empty(&after) ||
+		    !exynos7885_acpm_same_indices(&snapshot, &after) ||
 		    memcmp(&snapshot.framework, &after.framework, sizeof(after.framework)) ||
 		    memcmp(&snapshot.pmic_channel, &after.pmic_channel, sizeof(after.pmic_channel)))
 			return dev_err_probe(dev, -EIO, "ACPM descriptor changed while claiming mailbox\n");
+		/* Publish private driver state only after all validation succeeds. */
+		sram->initial_snapshot = after;
+		sram->pmic_channel = channel;
 		dev_info(dev, "ACPM PMIC mailbox claimed; no transaction submitted\n");
 	}
 
