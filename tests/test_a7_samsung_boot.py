@@ -49,3 +49,34 @@ class A7SamsungBootTests(unittest.TestCase):
         struct.pack_into(">I", self.dtbh, boot.PAGE_SIZE + 4, boot.PAGE_SIZE + 1)
         with self.assertRaisesRegex(ValueError, "complete FDT"):
             boot.pack_boot(self.image, self.dtbh)
+
+
+    def make_revision_dtbh(self, revisions, duplicate=False):
+        data = bytearray((1 + len(revisions)) * boot.PAGE_SIZE)
+        boot.DTBH_HEADER.pack_into(data, 0, b"DTBH", 2, len(revisions))
+        for i, (first, last) in enumerate(revisions):
+            offset = (i + 1) * boot.PAGE_SIZE
+            boot.DTBH_ENTRY.pack_into(data, boot.DTBH_HEADER.size + i * boot.DTBH_ENTRY.size,
+                                     *boot.DTBH_A7_REFERENCE_SELECTOR, first, last,
+                                     offset, boot.PAGE_SIZE, 32)
+            struct.pack_into(">III", data, offset, 0xD00DFEED, 40, 0 if duplicate else i)
+        return data
+
+    def test_complete_reference_revision_coverage(self):
+        dtbh = self.make_revision_dtbh(((3, 255), (0, 0), (1, 2)))
+        packed = boot.pack_boot(self.image, dtbh, require_all_revisions=True)
+        self.assertTrue(packed.endswith(dtbh + boot.SAMSUNG_TRAILER))
+
+    def test_missing_or_overlapping_revision_ranges_rejected(self):
+        for revisions in (((0, 0),), ((0, 0), (1, 3), (3, 255)),
+                          ((0, 0), (1, 2), (4, 255)),
+                          ((0, 0), (1, 2), (3, 255), (3, 255))):
+            with self.subTest(revisions=revisions):
+                dtbh = self.make_revision_dtbh(revisions)
+                with self.assertRaisesRegex(ValueError, "exactly revision ranges"):
+                    boot.pack_boot(self.image, dtbh, require_all_revisions=True)
+
+    def test_duplicate_lab_payloads_rejected_even_with_correct_ranges(self):
+        dtbh = self.make_revision_dtbh(boot.DTBH_A7_REVISION_RANGES, duplicate=True)
+        with self.assertRaisesRegex(ValueError, "three distinct FDT"):
+            boot.pack_boot(self.image, dtbh, require_all_revisions=True)
