@@ -187,6 +187,9 @@ struct a7_acpm_read_owner {
 	unsigned int generation;
 	unsigned int depth;
 	unsigned int initial_rx_rear;
+	unsigned int initial_tx_front;
+	struct a7_legacy_framework_prefix prepared_framework;
+	struct a7_legacy_ipc_channel prepared_channel;
 	struct a7_acpm_read_lifecycle life;
 	struct a7_acpm_read_plan plan;
 	struct a7_acpm_reply_decision reply;
@@ -218,5 +221,33 @@ int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
 	unsigned int tx_front, unsigned int tx_rear,
 	unsigned int rx_front, unsigned int rx_rear,
 	struct a7_acpm_reply_decision *out);
+
+/*
+ * Ordered publication rehearsal, with a caller-owned ordinary-RAM sink.
+ * Never supply an MMIO sink. ORDER events mark required future barriers;
+ * they are not actual CPU/device memory barriers. The caller serializes
+ * the session and supplies fresh stable descriptor/index observations.
+ * Nonzero sink return means ambiguous publication: latch a fault, never
+ * retry or roll back. Zero means the mock accepted the event, not firmware
+ * acknowledgement. No output is produced for invalid/stale generations.
+ */
+enum a7_acpm_tx_event {
+	A7_ACPM_TX_WORD,
+	A7_ACPM_TX_ORDER_PAYLOAD,
+	A7_ACPM_TX_FRONT,
+	A7_ACPM_TX_ORDER_FRONT,
+	A7_ACPM_TX_DOORBELL
+};
+
+typedef int (*a7_acpm_tx_sink)(void *context, enum a7_acpm_tx_event event,
+	unsigned int offset, unsigned int value);
+
+int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	a7_acpm_tx_sink sink, void *context);
 
 #endif
