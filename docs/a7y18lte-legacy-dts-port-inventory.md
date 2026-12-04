@@ -106,3 +106,28 @@ cat "$HOME/A7-analysis/a7-memory-v1.json"
 Review the sanitized JSON before sharing. Exit 1 means declared RAM
 could not be determined; a report is still written. No device action
 beyond read-only queries. Do not enable or flash any research DTB.
+
+## Factory A750FXXU5CVG1 boot evidence (2026-12-04)
+
+The user's Linux Mint run of tools/inspect_a7_stock_boot.py successfully
+extracted three stock DTBs from the Android 10 AP boot image. The
+sanitized reference is config/a7-stock-boot-memory-reference.json.
+The boot SHA-256 is bfab5be86497fa49d45f63ae8d0e3e7adf21243f05a244c79842bf27def808e8;
+DTBH begins at 25409536 and declares 493568 bytes. All three distinct
+FDTs agree on memory and reservation geometry, with exactly the
+historical selector ranges. Static positive RAM totals 2102394880 bytes
+(2005 MiB); the user's live /proc/meminfo MemTotal was 3788288 KiB.
+Consequently static RAM must not be promoted to a physical 4 GB map.
+The two high-address nodes have zero length in the factory FDT.
+Fixed reserved-memory totals 212348928 bytes and FDT header reservation
+13631488 bytes; dynamic requested sizes total 113246208 bytes. These
+are descriptor totals, not measured memory use. The header reserve
+and individual fixed regions are distinct in this reference.
+Live DT names were listable, but property reads explicitly returned
+Permission denied, including cell widths and system_rev. No root or
+policy modification was attempted. The actual bootloader-populated
+geometry and physical hardware revision remain unknown.
+Next: inspect factory ACPM, MMC and PMIC properties directly with fdtget;
+compare against pinned legacy source before any modern enablement.
+No production DTS memory or regulator changes are authorized by this
+static evidence alone. No factory binaries are committed.
