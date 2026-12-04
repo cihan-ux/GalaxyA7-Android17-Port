@@ -19,6 +19,15 @@
 #define dev_info(...) do {} while (0)
 #define builtin_platform_driver(driver)
 
+typedef uint64_t u64;
+struct mutex { bool held; };
+static unsigned int lock_calls, unlock_calls, clock_calls;
+static u64 clock_start, clock_end;
+static void mutex_init(struct mutex *lock) { lock->held = false; }
+static void mutex_lock(struct mutex *lock) { assert(!lock->held); lock->held = true; lock_calls++; }
+static void mutex_unlock(struct mutex *lock) { assert(lock->held); lock->held = false; unlock_calls++; }
+static u64 ktime_get_ns(void) { return clock_calls++ % 2 ? clock_end : clock_start; }
+
 struct device_node { const char *compatible; };
 struct device { struct device_node *of_node; };
 struct resource { unsigned long long start, end; };
@@ -105,6 +114,8 @@ static void fixture(void)
 	cells = 1; channel_id = 2; specifiers = 1;
 	request_error = action_error = 0;
 	requests = releases = reads = node_puts = 0;
+	lock_calls = unlock_calls = clock_calls = 0;
+	clock_start = 1000; clock_end = 2000;
 	saved_client = NULL; release_action = NULL; release_arg = NULL;
 	assert(!allocation);
 	provider.compatible = "samsung,exynos7885-acpm-mbox-prototype";
@@ -135,6 +146,7 @@ int main(void)
 	assert(saved_client == &((struct exynos7885_acpm_sram *)allocation)->client);
 	assert(((struct exynos7885_acpm_sram *)allocation)->pmic_channel == &mailbox);
 	assert(((struct exynos7885_acpm_sram *)allocation)->initial_snapshot.layout.qlen == 4);
+	assert(lock_calls == 1 && unlock_calls == 1 && clock_calls == 2);
 	{
 		struct a7_acpm_descriptor_snapshot bad =
 			((struct exynos7885_acpm_sram *)allocation)->initial_snapshot;
@@ -145,6 +157,27 @@ int main(void)
 		assert(exynos7885_acpm_check_read_plan(&bad) == -EIO);
 		assert(memcmp(before_ram, ram, sizeof(ram)) == 0);
 	}
+	cleanup(); assert(releases == 1);
+
+	fixture(); clock_end = clock_start + EXYNOS7885_ACPM_SAMPLE_BUDGET_NS;
+	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -ETIMEDOUT);
+	{
+		struct exynos7885_acpm_sram *sram = allocation;
+		struct a7_acpm_descriptor_snapshot out, saved;
+		unsigned int prior_reads = reads, prior_clock = clock_calls;
+		memset(&out, 0xa5, sizeof(out)); saved = out;
+		assert(sram->observation_fault && !sram->pmic_channel);
+		assert(lock_calls == 1 && unlock_calls == 1 && clock_calls == 2);
+		assert(exynos7885_acpm_check_idle_locked(sram, &saved, &out) == -EIO);
+		assert(reads == prior_reads && clock_calls == prior_clock);
+		assert(memcmp(&out, &saved, sizeof(out)) == 0);
+		assert(lock_calls == 2 && unlock_calls == 2);
+	}
+	cleanup(); assert(releases == 1);
+
+	fixture(); clock_end = clock_start - 1;
+	assert(exynos7885_acpm_sram_driver.probe(&pdev) == -ETIMEDOUT);
+	assert(lock_calls == 1 && unlock_calls == 1);
 	cleanup(); assert(releases == 1);
 
 	fixture(); machine = false;
@@ -195,6 +228,6 @@ int main(void)
 	assert(requests == 0);
 	assert(!((struct exynos7885_acpm_sram *)allocation)->pmic_channel);
 	cleanup();
-	printf("PASS: actual A7 probe executes 17 acquisition/error/cleanup cases without hardware\n");
+	printf("PASS: actual A7 probe executes 19 acquisition/error/cleanup cases without hardware\n");
 	return 0;
 }
