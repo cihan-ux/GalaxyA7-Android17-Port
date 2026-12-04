@@ -82,6 +82,19 @@ jobs:
             test "$(fdtget -t s "$dtb" "$bus/touchscreen@$addr" status)" = disabled
             test "$(fdtget -t s "$dtb" /soc@0/serial@13820000 status)" = disabled
             test "$(fdtget -t s "$dtb" /soc@0/mmc@13500000 status)" = disabled
+            mmc=/soc@0/mmc@13500000
+            test "$(fdtget -t u "$dtb" "$mmc" bus-width)" = 8
+            test "$(fdtget -t u "$dtb" "$mmc" samsung,dw-mshc-ciu-div)" = 3
+            test "$(fdtget -t u "$dtb" "$mmc" samsung,dw-mshc-sdr-timing)" = '0 4'
+            test "$(fdtget -t u "$dtb" "$mmc" samsung,dw-mshc-ddr-timing)" = '2 4'
+            test "$(fdtget -t u "$dtb" "$mmc" samsung,dw-mshc-hs400-timing)" = '0 2'
+            ! fdtget -p "$dtb" "$mmc" | grep -Ex 'mmc-hs200-1_8v|mmc-hs400-1_8v|vmmc-supply|vqmmc-supply'
+            test "$(fdtget -t s "$dtb" /mailbox@11c40000 status)" = disabled
+            test "$(fdtget -t x "$dtb" /mailbox@11c40000 reg)" = '0 11c40000 1000'
+            test "$(fdtget -t s "$dtb" /acpm-sram@2052000 status)" = disabled
+            test "$(fdtget -t x "$dtb" /acpm-sram@2052000 reg)" = '0 2052000 1b000'
+            provider="$(fdtget -t x "$dtb" /mailbox@11c40000 phandle)"
+            test "$(fdtget -t x "$dtb" /acpm-sram@2052000 mboxes)" = "$provider 2"
             ! fdtget -l "$dtb" / | grep -Eq '^memory(@|$)'
             ! fdtget -t s "$dtb" /chosen bootargs 2>/dev/null | grep -Eq 'androidboot.selinux=permissive'
             sha256sum "$dtb"
