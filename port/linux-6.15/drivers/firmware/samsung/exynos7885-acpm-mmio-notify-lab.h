@@ -6,6 +6,7 @@
 #define A7_NOTIFY_NEW 0U
 #define A7_NOTIFY_SENT 1U
 #define A7_NOTIFY_FAULT 2U
+#define A7_NOTIFY_ACKED 3U
 
 /*
  * Isolated physical notification proposal. No mapping or mailbox claim here.
