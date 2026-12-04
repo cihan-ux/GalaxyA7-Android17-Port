@@ -4,6 +4,8 @@ name: A7 ACPM integrated read planner Kbuild (NO FLASH)
     paths:
       - 'port/linux-6.15/acpm-sram-probe-kbuild.patch'
       - 'port/linux-6.15/drivers/firmware/samsung/**'
+      - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-*.h'
+      - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-mmio-query-lab.c'
       - 'tests/native/test_a7_pmic_channel_probe.c'
       - 'tests/test_a7_pmic_channel_probe.py'
       - 'tests/native/test_a7_acpm_end_to_end.c'
@@ -45,6 +47,9 @@ jobs:
             if test -f "$dir/$name.h"; then cp "$dir/$name.h" kernel/drivers/firmware/samsung/; fi
           done
           cp "$dir"/exynos7885-acpm-mmio-{tx,notify,rx,ack,session}-lab.{c,h} kernel/drivers/firmware/samsung/
+          reg=port/linux-6.15/drivers/regulator
+          cp "$reg"/s2mpu08-a7-{voltage,read-state,mmio-query}-lab.h "$reg"/s2mpu08-a7-mmio-query-lab.c kernel/drivers/regulator/
+          ! grep -q "s2mpu08-a7-mmio-query-lab" kernel/drivers/regulator/Makefile
           ! grep -Eq "exynos7885-acpm-mmio-(tx|notify|rx|ack|session)-lab" kernel/drivers/firmware/samsung/Makefile
       - name: Verify opt-in configuration and compile built-in archive
         run: |
@@ -67,13 +72,14 @@ jobs:
       - name: Compile isolated MMIO TX implementation without linking or running
         run: |
           set -euo pipefail
-          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 -j2 drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-ack-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-session-lab.o
+          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 -j2 drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-ack-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-session-lab.o drivers/regulator/s2mpu08-a7-mmio-query-lab.o
           obj=kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o
           readelf -h "$obj" | grep 'Machine:.*AArch64'
           readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o | grep 'Machine:.*AArch64'
           readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.o | grep 'Machine:.*AArch64'
           readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-ack-lab.o | grep 'Machine:.*AArch64'
           readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-session-lab.o | grep 'Machine:.*AArch64'
+          readelf -h kbuild-out/drivers/regulator/s2mpu08-a7-mmio-query-lab.o | grep 'Machine:.*AArch64'
           ! llvm-ar t kbuild-out/drivers/firmware/samsung/built-in.a | grep -Eq 'exynos7885-acpm-mmio-(tx|notify|rx|ack|session)-lab'
           sha256sum "$obj"
-          echo 'Isolated SRAM TX, notification, RX, ACK and session implementations compiled only; no linkage or execution.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Isolated SRAM TX, notification, RX, ACK, session and regulator query implementations compiled only; no linkage or execution.' >> "$GITHUB_STEP_SUMMARY"
