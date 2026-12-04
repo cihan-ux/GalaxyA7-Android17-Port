@@ -1,10 +1,8 @@
 # Galaxy A7 2018 ACPM channel-2 descriptor snapshot (read-only lab)
 
-This stage implements source decoding, **not** kernel SRAM mapping. The function
-`a7_acpm_snapshot_pmic_descriptor()` consumes **two separate caller-owned
-ordinary-RAM buffers** of exactly `0x1b000` bytes; neither argument may be
-a live `__iomem` address. No platform probe, interrupt, queue index update,
-doorbell, regulator write, or phone access exists in this stage.
+The native-test API `a7_acpm_snapshot_pmic_descriptor()` consumes two separate
+caller-owned ordinary-RAM buffers of exactly `0x1b000` bytes. The platform
+probe uses the same decoder through an aligned 32-bit reader callback.
 
 The decoder reads the historical firmware prefix at offset `0x4b80`,
 validates channel array bounds, decodes the 72-byte channel 2 descriptor
@@ -22,16 +20,38 @@ buffers, duplicate indices, descriptors overlaid by queues, and a descriptor
 array overlapping the firmware prefix. This is a defensive offline ownership
 check, **not** evidence of the actual firmware's memory map.
 
-This is **not** an atomic hardware snapshot: the caller must acquire the
-two stable RAM copies using a separately designed synchronization mechanism.
-A real device still requires a proven Exynos7885 SRAM/DT ownership model,
-proper accessor semantics, locks and barriers, IRQ semantics, and a verified
-firmware reply contract. A shared lock/firmware generation handshake is
-not known yet; the two-view comparison alone cannot prove concurrency safety.
+Matching observations do not establish an atomic firmware snapshot. A real
+transport still requires a verified firmware reply contract, per-channel
+locking and barriers, IRQ semantics, and a firmware coordination mechanism.
+
+## A7 Linux 6.15 platform probe
+
+All three device trees from the [October Android 11 release](a2l5e0x1-working-lineage18-baseline.md)
+expose the same physical SRAM window, `0x02052000` through `0x0206cfff`.
+The new platform probe claims only that memory resource with
+`devm_ioremap_resource()`. The callback reads the firmware prefix, the
+channel-2 descriptor and four validated queue indices using `readl()`. A
+successful read logs the queue depth and entry size. An invalid or unstable
+descriptor returns `-EIO`. The probe does not read queue payloads or map
+the mailbox. It does not send firmware commands, change SRAM, register an
+IRQ or control regulators.
+
+The [Kbuild patch](../port/linux-6.15/acpm-sram-probe-kbuild.patch) defaults
+off. The [A7 lab DTS](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-acpm-sram-lab.dts)
+leaves its SRAM node disabled. In a temporary checkout of Linux 6.15
+`c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c`, apply the patch and copy the
+probe C file, descriptor and ABI C/header pairs, and both A7 DTS files to
+their matching kernel paths. After `defconfig`, explicitly opt in with
+`scripts/config --enable EXYNOS7885_ACPM_SRAM_PROBE` and run `olddefconfig`.
+The targeted AArch64 Kbuild invocation with
+`drivers/firmware/samsung/built-in.a exynos/exynos7885-a7y18lte-acpm-sram-lab.dtb`
+compiled both outputs. The compiled DTS matched the A7 and left the node
+disabled. Physical ownership and probe behavior remain untested.
 
 Native C tests cover inconsistent observations, invalid firmware pointers,
-descriptor length/type/ID, queue bounds, queue index range and unchanged
-output on errors. Source audit rejects accidental live I/O. ARM64 code is
-compiled as a **freestanding object**, not a real Linux 6.15 Kbuild or ROM.
+descriptor length/type/ID, queue bounds, queue index range, unchanged output
+on errors and the exact aligned read set used by the callback. Source audit
+keeps MMIO out of the decoder. These checks leave live firmware and
+S2MPU08 voltage control untested.
 
 See [firmware integration gates](a7-acpm-firmware-queue-integration-gates.md).

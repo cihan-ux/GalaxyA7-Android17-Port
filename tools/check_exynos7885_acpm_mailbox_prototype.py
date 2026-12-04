@@ -15,6 +15,8 @@ REQUIRED = {
     "EXYNOS7885_ACPM_INTMR1": 0x24,
     "EXYNOS7885_ACPM_MAX_CHANNELS": 16,
     "EXYNOS7885_ACPM_PMIC_CHANNEL": 2,
+    "EXYNOS7885_ACPM_MAILBOX_START": 0x11c40000,
+    "EXYNOS7885_ACPM_MAILBOX_BYTES": 0x1000,
 }
 
 
@@ -57,6 +59,17 @@ def audit(proto, old, modern, kconfig, makefile, old_ipc_impl):
         problems.append("Accidental binding to legacy monolithic A7 protocol node")
     if "devm_clk_get_optional_enabled" not in proto:
         problems.append("Old A7 tree has no named pclk; optional clock path missing")
+    mapping = proto.find("mb->regs = devm_ioremap_resource(dev, res)")
+    for guard in (
+        'if (!of_machine_is_compatible("samsung,a7y18lte"))',
+        'res = platform_get_resource(pdev, IORESOURCE_MEM, 0)',
+        '!res || res->start != EXYNOS7885_ACPM_MAILBOX_START',
+        'resource_size(res) != EXYNOS7885_ACPM_MAILBOX_BYTES',
+        'platform_get_resource(pdev, IORESOURCE_MEM, 1)',
+    ):
+        position = proto.find(guard)
+        if position < 0 or mapping < 0 or position >= mapping:
+            problems.append("A7 machine/resource guard must precede mailbox mapping: " + guard)
     if "msg->chan_type != EXYNOS_MBOX_CHAN_TYPE_DOORBELL" not in proto:
         problems.append("Doorbell-type safety check missing")
     if "msg->chan_id != EXYNOS7885_ACPM_PMIC_CHANNEL" not in proto or \
