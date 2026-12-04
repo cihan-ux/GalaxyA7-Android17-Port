@@ -35,7 +35,7 @@ $(hide) set -e; stage=$$(mktemp -d "$(dir $@).a7-boot.XXXXXX"); \
     trap 'rm -rf "$$stage"' EXIT; \
     $(MKBOOTIMG) $(1) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(2) --header_version 0 \
         --output "$$stage/v0.img"; \
-    $(a7_boot_packer) --partition-size $(3) "$$stage/v0.img" \
+    $(a7_boot_packer) --require-all-revisions --partition-size $(3) "$$stage/v0.img" \
         "$(INSTALLED_DTIMAGE_TARGET)" "$$stage/image"; \
     chmod 0644 "$$stage/image"; \
     mv -f "$$stage/image" "$@"
