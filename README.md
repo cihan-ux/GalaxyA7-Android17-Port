@@ -44,6 +44,13 @@ The [pinned Galaxy A7 4.4.302 DTS revision inventory](docs/a7y18lte-legacy-dts-p
 
 ## Android 17 staged product source (experimental)
 
+**2026-12-04:** The [prebuilt GSI investigation](docs/android17-prebuilt-gsi-assessment.md)
+verified an Android 17 / SDK 37 ext4 system image and its published archive
+checksum, reusing the existing Android 11 boot/vendor evidence. A bounded
+range inspector avoids downloading incompatible EROFS candidates in full.
+This route avoids a full platform build for initial image analysis; kernel
+and vendor compatibility and A7 boot remain unresolved.
+
 A first LineageOS 24.0 **device-tree source delta** lives under
 [`port/lineage-24.0/device/samsung/a7y18lte/`](port/lineage-24.0/device/samsung/a7y18lte/).
 It stages a release-aware Android 17 product/lunch definition and SM-A750F's original Android 8 (API 26) shipping level. The older device tree uses API 28; the vendor compatibility implications are unverified. See [product notes](docs/android17-product-stage.md).
