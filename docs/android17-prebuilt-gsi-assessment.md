@@ -118,3 +118,75 @@ eşlemek. Kernel sürümünü taklit etmek, reboot/SELinux/VINTF denetimlerini
 kapatmak bir çözüm olarak uygulanmayacak. Daha önceki 6.15 board/ACPM
 çalışmaları korunuyor. Telefonda boot ve tüm donanım özellikleri **Not tested**.
 Flash işlemi için henüz cihaz testi talebi yok.
+
+## Devam kaydı: ilk BPF hatası ve imaj içi kaynak manifesti
+
+Aynı oturumun devamında imaj tekrar indirilmeden ELF incelendi.
+`.gnu_debugdata` içindeki sıkıştırılmış sembol tablosu `main` fonksiyonunu
+`0x9ce0`, global başlatıcıyı `0x11920` olarak tanımlıyor. `doLoad`, `main`
+içine inline edilmiş. İlk kernel denetiminde:
+
+| ELF sanal adresi | İşlem | Etkisi |
+| --- | --- | --- |
+| `0xa118` | `ldr w22, [x8, #232]` | Önceden başlatılmış kernelVer değerini okur |
+| `0xa11c` | `lsr w8, w22, #16` | Major/minor alanını ayırır |
+| `0xa120` | `cmp w8, #0x408` | En fazla 4.8.x karşılaştırması |
+| `0xa124` | `b.ls 0xa268` | 4.9 öncesi sürümde hata koluna gider |
+| `0xa270..0xa27c` | `x2=0x24e0`, log çağrısı | `Android S & T require kernel 4.9.` mesajı |
+| `0xa280` | `mov w0, #3` | Normal fonksiyon dönüşünde hata kodu 3 |
+
+A7'nin `4.4.302` sürümünün kodlanmış değeri `0x0404012e`; 16 bit sağa
+kaydırılınca `0x404 <= 0x408` olduğundan hata kolu seçilir. Bu, telefon
+üzerinde çalıştırılmış bir test değil, checksum'lı ELF kontrol akışının statik
+analizidir. Daha erken init/APEX hatası yoksa normal ilk loader çağrısı için
+beklenen ilk kernel hatası budur. Android 17'nin sonraki 5.10 kontrolüne
+ulaşılması bile gerekmez. `.35rc` reboot kuralına ek olarak sistemdeki
+`netbpfload.rc`, `exec_start bpfloader` ardından
+`wait_for_prop bpf.progs_loaded 1` çalıştırıyor; bundan sonra netd başlatılıyor.
+
+Global başlatıcı `uname()` okuyor; ayrıca `ro.bpf.kver_override` property
+yolunu içeriyor. İncelenen sistem init dosyalarında ve system/product/
+system_ext build property dosyalarında bu property için bir atama bulunmadı.
+Tüm runtime property kaynaklarının yokluğu kanıtlanmış değil. Bu property'yi
+eklemek, loaded işaretini taklit etmek veya reboot kuralını silmek çözüm
+olarak uygulanmadı. Mevcut A7 config'inde `CONFIG_BPF_SYSCALL=n`,
+`CONFIG_BPF_JIT=n`, `CONFIG_NET_CLS_BPF=n`, `CONFIG_NET_ACT_BPF=n`; kernel
+sürüm denetimi geçse bile gerçek BPF uygulaması gerekir. Mevcut depoda syscall
+açma kaynak patch'i ve derlenmiş kernel deneyi zaten var; tekrar yapılmadı.
+
+İmajın içinde ayrıca `/system/product/etc/build-manifest.xml` bulundu.
+Yayın deposunda manifest yoktu; **binary içinde gömülü, 1247 proje içeren
+manifest var**. İlgili kamu kaynaklarının bildirdiği revision'lar:
+
+| Yol | Repository | Revision |
+| --- | --- | --- |
+| `build/make` | `LineageOS/android_build` | `90d006387398ae6899145e6531a304500cfa0f70` |
+| `packages/modules/Connectivity` | `LineageOS/android_packages_modules_Connectivity` | `7c04d866538e6f689823b769fb5c1e614ca0e295` |
+| `system/bpf` | `LineageOS/android_system_bpf` | `1787201ef62581ee5532fdb1e5b0cbc3fb137dab` |
+| `system/netd` | `LineageOS/android_system_netd` | `fb7e47052620fd1139522e2b3d1343c8680f7c0f` |
+| `device/phh/treble` | `cawilliamson/android_device_phh_treble` | `ad694645eb591f00b3acced10b546397812435ec` |
+
+Connectivity revision'u depoda daha önce incelenen Android 17 pin'iyle aynı.
+Bu yüzden kaynak eşikleriyle ELF bulguları aynı referansa bağlanabiliyor.
+Manifest, derleyicinin yerel patch/dirty durumunu belgelemiyor; her byte'ın
+değiştirilmemiş upstream kaynaktan geldiği iddia edilmiyor.
+
+Yeni kontrol, farklı binary SHA-256'sında tahmin yürütmek yerine hata verir:
+
+```sh
+python3 tools/check_gsi_bpf_gate.py \
+  --netbpfload /workspace/scratch/a7-gsi-netbpfload \
+  --kernel-makefile tests/fixtures/upstream/kernel/Makefile \
+  --kernel-config /workspace/scratch/a7y18lte-20261017-kernel.config
+```
+
+Bu komut `blocked=true`, `first_kernel_gate_pass=false`,
+`CONFIG_BPF_SYSCALL=n` ve **araç çıkışı 1** verir. Yukarıdaki loader hata
+kodu 3, araç çıkışından ayrı bir sonuçtur. 5 yeni regression testi, syscall
+açmanın eski sürümü geçirmediğini ve ilk eşik geçişinin Android 17 uyumu
+olarak raporlanmadığını denetler.
+
+Bir sonraki bağımlılık, sürüm denetimi korunarak çalışan bir A7 kernel/BPF
+uygulamasıdır. Hazır GSI'yi yeniden paketlemek bu somut kernel eksikliğini
+gidermez. Güç/depolama driverları ve DTB henüz tamamlanmadığı için önceki
+6.15 Image bir telefon testine hazır sayılmıyor.
