@@ -210,3 +210,25 @@ Before integrating this object, establish the synchronous mailbox
 notification contract, status/IRQ acknowledgement ownership, real
 timeout and lifetime/teardown behavior; then review the complete
 transport and physical recovery procedure. No boot or flash artifact.
+
+## Isolated one-shot MMIO notification
+
+The isolated SRAM TX object and the integrated diagnostic archive passed
+run 47397472610. The new notification object is also compile-only and
+has no callers. It accepts an existing controller-owned MMIO window,
+never maps or claims a second mailbox resource, and requires the
+single-use staged TX generation and a pending prepared owner. It checks
+the four SRAM ring indices, channel 2, polling mode, the source-backed
+INTGR0 offset/value, INTMR1 mask and INTSR1 pending bit. It then performs
+the proposed ordering barrier and one AP-to-APM doorbell write. It does
+not alter interrupt masks, clear pending bits or retry. The status
+readback is not a firmware ACK. The owner enters WAITING, not success.
+
+This is a proposed synchronous controller-owner interface, not a
+replacement for mailbox-core queue ownership. Mixing it with queued
+mailbox requests is forbidden. Controller ownership and exclusive
+serialization are caller preconditions, not enforced by a live driver.
+Both MMIO objects are explicitly compiled but excluded from the
+diagnostic archive. No physical access occurred. Real response polling,
+deadline handling, IRQ acknowledgement, teardown and platform binding
+remain blocked pending review and independent device evidence.
