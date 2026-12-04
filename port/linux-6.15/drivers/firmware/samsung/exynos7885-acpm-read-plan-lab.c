@@ -478,6 +478,7 @@ int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
 		    owner->reply.next_rear != front ||
 		    owner->reply.requires_rear_swap)
 			goto fault;
+		owner->accepted_frame = ring[rear];
 		owner->phase = A7_ACPM_OWNER_REPLY;
 	} else if (rear != front) {
 		/* Unexpected identity on an exclusively owned ring. */
@@ -578,6 +579,78 @@ int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
 		goto fault;
 
 	return a7_acpm_owner_dispatched(owner, generation, 1U);
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
+}
+
+/* Source-backed APM -> AP notification registers, not GS101 offsets. */
+#define A7_ACPM_RX_CLEAR_OFFSET 0x0020U
+#define A7_ACPM_RX_REASSERT_OFFSET 0x001cU
+
+static int a7_ack_tx_idle(const struct a7_acpm_read_owner *owner,
+	const struct a7_acpm_ack_sample *s)
+{
+	return s->tx_front == owner->plan.next_front &&
+	       s->tx_rear == s->tx_front && s->tx_front < owner->depth &&
+	       s->rx_front < owner->depth && s->rx_rear < owner->depth;
+}
+
+int a7_acpm_owner_ack_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	a7_acpm_ack_reader sample, a7_acpm_ack_sink sink, void *context,
+	struct a7_acpm_reply_decision *out)
+{
+	struct a7_acpm_ack_sample s;
+	const unsigned int bit = 1U << A7_ACPM_PMIC_CHANNEL;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_REPLY ||
+	    generation != owner->generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+
+	if (!fw || !channel || !sample || !sink || !context || !out ||
+	    !a7_acpm_same_object(fw, &owner->prepared_framework, sizeof(*fw)) ||
+	    !a7_acpm_same_object(channel, &owner->prepared_channel, sizeof(*channel)) ||
+	    channel->ap_poll != 1U || owner->depth != channel->ch.q_len ||
+	    owner->depth < 2U || owner->reply.requires_rear_swap ||
+	    !owner->reply.would_clear_irq_if_empty ||
+	    owner->reply.matched_index != owner->initial_rx_rear ||
+	    owner->reply.next_rear != (owner->initial_rx_rear + 1U) % owner->depth)
+		goto fault;
+
+	if (sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->initial_rx_rear ||
+	    s.rx_front != owner->reply.next_rear || !(s.status & bit) ||
+	    !a7_acpm_same_object(&s.frame, &owner->accepted_frame, sizeof(s.frame)))
+		goto fault;
+
+	/* Only consume our validated slot, with no rear swap. */
+	if (sink(context, A7_ACPM_ACK_ORDER_READ, 0, 0) ||
+	    sink(context, A7_ACPM_ACK_REAR, channel->ch.tx_rear, owner->reply.next_rear) ||
+	    sink(context, A7_ACPM_ACK_ORDER_REAR, 0, 0) ||
+	    sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->reply.next_rear || s.rx_front != s.rx_rear ||
+	    !(s.status & bit))
+		goto fault;
+
+	if (sink(context, A7_ACPM_ACK_CLEAR, A7_ACPM_RX_CLEAR_OFFSET, bit) ||
+	    sink(context, A7_ACPM_ACK_ORDER_IRQ, 0, 0) ||
+	    sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->reply.next_rear)
+		goto fault;
+
+	/* Legacy clear/recheck race: preserve notification, then stop. */
+	if (s.rx_front != s.rx_rear) {
+		if (sink(context, A7_ACPM_ACK_REASSERT, A7_ACPM_RX_REASSERT_OFFSET, bit))
+			goto fault;
+		goto fault;
+	}
+	if (s.status & bit)
+		goto fault;
+
+	return a7_acpm_owner_finish(owner, generation, 1U,
+		s.tx_front, s.tx_rear, s.rx_front, s.rx_rear, out);
 fault:
 	owner->phase = A7_ACPM_OWNER_FAULT;
 	return A7_ACPM_READ_PLAN_ERROR;
