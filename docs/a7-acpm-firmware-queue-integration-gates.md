@@ -128,3 +128,21 @@ firmware, and a failed probe releases its devres allocation, so no claim
 is made about persistent hardware quarantine across reprobe. No memory
 publication barrier, live polling loop, IRQ acknowledgement, send or
 regulator support is added. All device-tree research nodes remain disabled.
+
+## Ordered TX publication rehearsal
+
+All four prior workflows passed at 5e995c8 (integrated ARM64 Kbuild
+47383492888). The pinned Samsung acpm_ipc_send_data implementation
+was reopened: it copies the four command words, handles indirection,
+advances the TX front, records a timestamp, and rings the AP->APM
+doorbell. The new direct-read-only rehearsal revalidates the exact
+prepared framework/channel and initial indices, reconstructs the read
+frame, then emits four payload words, a payload-order boundary, front
+publication, a front-order boundary and the doorbell event to an ordinary
+RAM test sink. Any nonzero sink return latches a fault; there is no
+rollback or automatic resend. The tests inject failure at each of the
+eight events and reject tampered frames and stale geometry. No sink is
+wired into the platform driver. ORDER events are markers, not Linux
+memory barriers; timestamp/indirection, MMIO accessor choice, posted
+write ordering, live firmware status and acknowledgement require
+separate verification. No physical send or power management is enabled.
