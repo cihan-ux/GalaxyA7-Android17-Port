@@ -1,0 +1,93 @@
+name: A7 Android 17 GSI source and image preparation (NO FLASH)
+on:
+  push:
+    branches: [dev/android17-gsi]
+    paths:
+      - 'tools/*a7*gsi*.py'
+      - 'port/gsi/**'
+      - 'config/a7-gsi.json'
+      - 'tests/test_a7_gsi_tools.py'
+      - '.github/workflows/a7-android17-gsi-prepare.yml'
+  pull_request:
+    paths:
+      - 'tools/*a7*gsi*.py'
+      - 'port/gsi/**'
+      - 'config/a7-gsi.json'
+      - 'tests/test_a7_gsi_tools.py'
+      - '.github/workflows/a7-android17-gsi-prepare.yml'
+  workflow_dispatch:
+    inputs:
+      inspect_base:
+        description: Download/check pinned 940 MB vanilla base; metadata only, no compatible A7 image is claimed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  source-delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run stock-layout, privacy and preparation regressions
+        run: python3 -m unittest tests.test_a7_gsi_tools -v
+      - name: Fetch one pinned Treble source file and stage validated source delta
+        run: |
+          curl --fail --location --retry 2 \
+            https://raw.githubusercontent.com/cawilliamson/android_device_phh_treble/ad694645eb591f00b3acced10b546397812435ec/base.mk \
+            -o "$RUNNER_TEMP/base.mk"
+          python3 tools/stage_a7_gsi_source.py --base-mk "$RUNNER_TEMP/base.mk" \
+            --output-tree "$RUNNER_TEMP/a7-gsi-source-delta"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: A7-GSI-SOURCE-DELTA-NOT-A-ROM
+          path: ${{ runner.temp }}/a7-gsi-source-delta/
+          retention-days: 14
+  inspect-prebuilt:
+    if: github.event_name == 'workflow_dispatch' && inputs.inspect_base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check image-preparation resources and tools before download
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil
+          from tools.check_lineage24_builder import ram_limit
+          report = {'free_disk_bytes': shutil.disk_usage(os.environ['RUNNER_TEMP']).free,
+                    'effective_ram_bytes': ram_limit(), 'cpus': os.cpu_count(),
+                    'job_limit_minutes': 20, 'scope': 'image inspection, not AOSP compilation'}
+          print(json.dumps(report, indent=2))
+          assert report['free_disk_bytes'] >= 5 * 1024**3, 'Need 5 GiB for archive, image and headroom'
+          assert report['effective_ram_bytes'] >= 2 * 1024**3, 'Need 2 GiB effective host RAM'
+          for tool in ('curl', 'xz', 'e2fsck', 'debugfs'):
+              assert shutil.which(tool), 'Missing required image tool: ' + tool
+          PY
+      - name: Download exact base, verify digest, and decompress with memory bound
+        run: |
+          curl --fail --location --retry 2 \
+            https://github.com/eyzner/LineageOS-GSI/releases/download/lineage-24.0-20261029/lineage-24.0-20261029-UNOFFICIAL-arm64_bvN.img.xz \
+            -o "$RUNNER_TEMP/system.img.xz"
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          profile = json.loads(Path('config/a7-gsi.json').read_text())
+          path = Path(os.environ['RUNNER_TEMP']) / 'system.img.xz'
+          assert path.stat().st_size == profile['archive_bytes'], 'Archive size mismatch'
+          with path.open('rb') as f:
+              assert hashlib.file_digest(f, 'sha256').hexdigest() == profile['archive_sha256'], 'Archive checksum mismatch'
+          PY
+          xz --decompress --stdout --memlimit-decompress=128MiB "$RUNNER_TEMP/system.img.xz" > "$RUNNER_TEMP/system.img"
+      - name: Read-only image integrity, architecture, dimensions and stock compatibility report
+        run: |
+          python3 tools/prepare_a7_gsi.py --image "$RUNNER_TEMP/system.img" \
+            --output "$RUNNER_TEMP/a7-gsi-metadata.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: A7-GSI-PREPARATION-METADATA-NOT-FLASHABLE
+          path: ${{ runner.temp }}/a7-gsi-metadata.json
+          retention-days: 14

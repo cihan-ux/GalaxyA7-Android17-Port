@@ -2,6 +2,15 @@
 
 **Updated:** 2026-12-04
 
+**Latest steering:** use `dev/android17-gsi` and
+[android17-lightweight-gsi.md](android17-lightweight-gsi.md). The owner now
+reports the physical phone is on stock Android 10 / kernel 4.4.177 / VNDK29 /
+VNDKLite. Android 11 and its dynamic-partition setup are reference evidence,
+not the current stock layout. New read-only Linux Mint diagnostics, pinned
+source patches and a GSI preparation workflow are implemented. Only the
+sanitized local diagnostic JSON is requested from the owner; their local
+config/vendor files are not available in this execution workspace.
+
 **Goal:** build a flashable LineageOS 24.0 (Android 17) test ROM and reach the
 home screen on the exact Galaxy A7 (2018).
 **Current state:** a prebuilt Android 17 / SDK 37 ext4 GSI was downloaded and
@@ -17,8 +26,9 @@ in the Linux 6.15 source. No Android 17 ROM has been built or flashed.
 
 Continue from [the GSI assessment](android17-prebuilt-gsi-assessment.md) and
 [the PMIC channel checkpoint](a7-mailbox-resource-integration.md), then the
-earlier evidence below. The active branch is `work/a7-gsi-compatibility`,
-draft PR #3. Prior local work from `work/a7-acpm-sram-probe` is merged and
+earlier evidence below. Prior branch `work/a7-gsi-compatibility`, draft PR #3,
+is preserved as the starting point for `dev/android17-gsi`. Prior local work
+from `work/a7-acpm-sram-probe` is merged and
 preserved. The target is LineageOS `lineage-24.0`, which
 the inspected manifest maps to AOSP `android-17.0.0_r1`. The exact phone
 variant is Samsung Galaxy A7 (2018) **SM-A750F**, codename **`a7y18lte`**,

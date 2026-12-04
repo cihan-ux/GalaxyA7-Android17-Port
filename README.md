@@ -1,5 +1,12 @@
 # Galaxy A7 2018 (SM-A750F) — Android 17 port research
 
+**Active GSI work:** branch `dev/android17-gsi`; start with the
+[lightweight GSI implementation and Linux Mint diagnostic instructions](docs/android17-lightweight-gsi.md).
+The physical phone currently runs stock Android 10 / kernel 4.4.177 / VNDK29
+according to the owner's latest report. Android 11 remains a working port
+reference. The source delta, diagnostic tools and metadata workflow do not
+yet produce a boot-tested Android 17 A7 image.
+
 **Status: source-level Android 17 prototype, NOT buildable or flashable as an Android 17 ROM.** Both the historical Linux 4.4.302 and an experimental Linux **6.15-rc1 ARM64 kernel Image** have now been compiled in GitHub CI. The newer Image is a **non-bootable, non-flashable research artifact**; Android 17 runtime/kernel compatibility on SM-A750F is NOT established.
 
 Target: Samsung Galaxy A7 (2018), **a7y18lte**, Exynos 7885. Historical stock baseline: Android 10, firmware A750FXXU5CVG1 (U5), Linux 4.4.177, arm64 ABI. The user subsequently confirmed that [LineageOS 18.1 build 2026-11-08 (Android 11)](docs/working-lineage18-20261108-reference.md) works on the handset. That is useful legacy source evidence, **not proof of Android 17 compatibility**. This repository has not accessed the phone.

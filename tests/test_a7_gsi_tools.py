@@ -1,0 +1,108 @@
+"""Stock-layout ambiguity, privacy and image-boundary regression tests."""
+import gzip
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools.collect_a7_gsi import collect, config_summary, layout_assessment, mount_summary, vintf_summary
+from tools.prepare_a7_gsi import assess, ext_dimensions
+from tools.stage_a7_gsi_source import verify_base
+
+
+class StockGsiDiagnosticsTests(unittest.TestCase):
+    def test_mount_report_discards_userdata_and_block_identifiers(self):
+        text = ('1 0 0:1 / /system ro - ext4 /dev/block/mmcblk0p1 ro\n'
+                '2 0 0:2 / /data/private ro - ext4 /dev/disk/PRIVATE-ID ro\n')
+        result = mount_summary(text)
+        self.assertEqual(result, [{'mountpoint': '/system', 'filesystem': 'ext4', 'source_kind': 'mmc'}])
+        self.assertNotIn('PRIVATE', json.dumps(result))
+
+    def test_a_only_does_not_select_image_variant(self):
+        props = {'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a',
+                 'ro.build.ab_update': '', 'ro.build.system_root_image': 'false'}
+        result = layout_assessment(props, {'CONFIG_ARM64': 'y',
+                                  'CONFIG_ANDROID_BINDER_IPC_32BIT': 'n'}, True)
+        self.assertEqual(result['binder_bits'], '64')
+        self.assertEqual(result['gsi_variant'], 'unresolved')
+        self.assertFalse(result['flash_ready'])
+
+    def test_missing_binder_flag_stays_unknown(self):
+        result = layout_assessment({}, {'CONFIG_ARM64': 'y'}, None)
+        self.assertEqual(result['binder_bits'], 'unknown')
+
+    def test_only_kernel_capability_allowlist_is_exported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'config.gz'
+            path.write_bytes(gzip.compress(b'CONFIG_ARM64=y\nCONFIG_SECRET_SERIAL=private\n'
+                                           b'# CONFIG_BPF_SYSCALL is not set\n'))
+            result = config_summary(path)
+        self.assertEqual(result['CONFIG_ARM64'], 'y')
+        self.assertEqual(result['CONFIG_BPF_SYSCALL'], 'n')
+        self.assertNotIn('private', json.dumps(result))
+
+    def test_adb_errors_do_not_leak_stderr_or_identifiers(self):
+        calls = []
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 1, '', 'SERIAL_PRIVATE user@computer')
+        with patch('tools.collect_a7_gsi.subprocess.run', side_effect=fake_run):
+            result = collect('adb', {})
+        self.assertNotIn('SERIAL_PRIVATE', json.dumps(result))
+        self.assertTrue(result['collection_errors'])
+        for command in calls:
+            self.assertEqual(command[:3], ['adb', '-d', 'shell'])
+            self.assertNotIn('setprop', command)
+            if command[3] == 'getprop':
+                self.assertEqual(len(command), 5)  # no unfiltered getprop
+
+    def test_vintf_summary_excludes_instances_and_private_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'private-name.xml'
+            path.write_text('<manifest target-level="3"><hal><name>android.hardware.camera.provider</name>'
+                            '<version>2.4</version><interface><name>ICameraProvider</name>'
+                            '<instance>PRIVATE_INSTANCE</instance></interface></hal></manifest>')
+            summary = vintf_summary([path])
+        encoded = json.dumps(summary)
+        self.assertNotIn('PRIVATE_INSTANCE', encoded)
+        self.assertNotIn('private-name', encoded)
+        self.assertEqual(summary[0]['target_level'], '3')
+
+
+class GsiPreparationTests(unittest.TestCase):
+    def test_raw_ext_dimension_exceeding_image_is_rejected(self):
+        sb = bytearray(1024); sb[56:58] = b'\x53\xef'
+        struct.pack_into('<I', sb, 4, 2048)
+        with self.assertRaisesRegex(ValueError, 'beyond image'):
+            ext_dimensions(sb, 4096)
+
+    def test_64bit_filesystem_size_is_not_truncated(self):
+        sb = bytearray(1024); sb[56:58] = b'\x53\xef'
+        struct.pack_into('<I', sb, 4, 1)
+        struct.pack_into('<I', sb, 96, 0x80)
+        struct.pack_into('<I', sb, 336, 1)
+        with self.assertRaisesRegex(ValueError, 'beyond image'):
+            ext_dimensions(sb, 2**32)
+
+    def test_vndk29_and_stock_kernel_are_independent_blockers(self):
+        result = assess({'stock_kernel_release': '4.4.177-22371317',
+                         'vendor_vndk': 29, 'image_bytes': 2_400_296_960}, [31, 32, 33, 34])
+        self.assertTrue(any('>=5.10' in s for s in result['blockers']))
+        self.assertTrue(any('VNDK 29' in s for s in result['blockers']))
+        self.assertFalse(result['image_exported'])
+
+    def test_new_kernel_and_vndk_alone_do_not_prove_hardware(self):
+        result = assess({'stock_kernel_release': '6.15.0', 'vendor_vndk': 29,
+                         'image_bytes': 100}, [29], {'physical_system_partition_bytes': 200})
+        self.assertFalse(result['flash_ready'])
+
+    def test_source_changes_require_exact_upstream_blob(self):
+        with self.assertRaisesRegex(ValueError, 'differs from reviewed'):
+            verify_base(b'SELINUX_IGNORE_NEVERALLOWS := true\n')
+
+
+if __name__ == '__main__':
+    unittest.main()
