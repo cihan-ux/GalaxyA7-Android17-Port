@@ -45,6 +45,11 @@ def audit(source, header):
         "a7_same_index(read_word, source, ch->ch.tx_rear",
         "a7_same_index(read_word, source, ch->ch.tx_front",
         "*out = result",
+        "!a7_same_geometry(expected, before)",
+        "if (idle_only ||",
+        "!a7_equal_bytes(before, &after, sizeof(after))",
+        "offset > size_bytes - sizeof(result.frame)",
+        "a7_read_matching_words(read_word, source, offset, result.frame, 4U)",
     ):
         if required not in code:
             errors.append("required fail-closed guard missing: " + required)
