@@ -19,11 +19,13 @@ diff --git a/drivers/firmware/samsung/Kconfig b/drivers/firmware/samsung/Kconfig
 diff --git a/drivers/firmware/samsung/Makefile b/drivers/firmware/samsung/Makefile
 --- a/drivers/firmware/samsung/Makefile
 +++ b/drivers/firmware/samsung/Makefile
-@@ -3,2 +3,7 @@
+@@ -3,2 +3,9 @@
  acpm-protocol-objs			:= exynos-acpm.o exynos-acpm-pmic.o
  obj-$(CONFIG_EXYNOS_ACPM_PROTOCOL)	+= acpm-protocol.o
 +
 +exynos7885-acpm-sram-diagnostic-y := exynos7885-acpm-sram-probe.o \
 +	exynos7885-acpm-descriptor-snapshot-lab.o \
-+	exynos7885-acpm-sram-abi-lab.o
++	exynos7885-acpm-sram-abi-lab.o \
++	exynos7885-acpm-read-plan-lab.o \
++	s2mpu08-a7-acpm-frame-lab.o
 +obj-$(CONFIG_EXYNOS7885_ACPM_SRAM_PROBE) += exynos7885-acpm-sram-diagnostic.o
