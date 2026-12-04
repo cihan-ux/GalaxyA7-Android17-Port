@@ -661,8 +661,106 @@ static void test_ordered_mock_publication(void)
 	puts("PASS: ordered mock publication and all eight injected failure stages");
 }
 
+struct ack_trace {
+	struct a7_acpm_ack_sample state;
+	enum a7_acpm_ack_event events[6];
+	unsigned int offsets[6], values[6];
+	unsigned int calls, reads, fail_at, fail_read, arrival;
+};
+static int ack_read(void *context, struct a7_acpm_ack_sample *out)
+{
+	struct ack_trace *a = context;
+	a->reads++;
+	if (a->reads == a->fail_read)
+		return -1;
+	*out = a->state;
+	return 0;
+}
+static int ack_sink(void *context, enum a7_acpm_ack_event event,
+	unsigned int offset, unsigned int value)
+{
+	struct ack_trace *a = context;
+	unsigned int i = a->calls++;
+	assert(i < 6);
+	a->events[i] = event; a->offsets[i] = offset; a->values[i] = value;
+	if (a->calls == a->fail_at)
+		return -1;
+	if (event == A7_ACPM_ACK_REAR)
+		a->state.rx_rear = value;
+	if (event == A7_ACPM_ACK_CLEAR) {
+		a->state.status &= ~value;
+		if (a->arrival)
+			a->state.rx_front = 1;
+	}
+	if (event == A7_ACPM_ACK_REASSERT)
+		a->state.status |= value;
+	return 0;
+}
+static void test_acknowledgement_mock(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0};
+	struct a7_acpm_read_owner owner = {0}, accepted;
+	struct a7_acpm_reply_decision out, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+	struct ack_trace trace = {0}, initial;
+	unsigned int i;
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 100, 20) == 0);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = 0x55U << 8;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	accepted = owner;
+	trace.state.rx_rear = 3;
+	trace.state.status = 4U | 8U; /* unrelated channel must survive */
+	trace.state.frame = ring[3];
+	initial = trace;
+	memset(&out, 0xa5, sizeof(out)); saved = out;
+	assert(a7_acpm_owner_ack_mock(&owner, 0, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(!trace.calls && !trace.reads);
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_IDLE && out.response_value == 0x55);
+	assert(trace.calls == 5 && trace.reads == 3);
+	assert(trace.events[0] == A7_ACPM_ACK_ORDER_READ);
+	assert(trace.events[1] == A7_ACPM_ACK_REAR && trace.offsets[1] == 0x108 && trace.values[1] == 0);
+	assert(trace.events[2] == A7_ACPM_ACK_ORDER_REAR);
+	assert(trace.events[3] == A7_ACPM_ACK_CLEAR && trace.offsets[3] == 0x20 && trace.values[3] == 4);
+	assert(trace.events[4] == A7_ACPM_ACK_ORDER_IRQ && trace.state.status == 8);
+
+	for (i = 1; i <= 5; i++) {
+		owner = accepted; trace = initial; trace.fail_at = i; out = saved;
+		assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.calls == i);
+		assert(memcmp(&out, &saved, sizeof(out)) == 0);
+	}
+	for (i = 1; i <= 3; i++) {
+		owner = accepted; trace = initial; trace.fail_read = i; out = saved;
+		assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && memcmp(&out, &saved, sizeof(out)) == 0);
+	}
+	owner = accepted; trace = initial; trace.state.frame.word[3] = 1; out = saved;
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(!trace.calls && owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = accepted; trace = initial; trace.arrival = 1; out = saved;
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.calls == 6);
+	assert(trace.events[5] == A7_ACPM_ACK_REASSERT && trace.offsets[5] == 0x1c && trace.values[5] == 4);
+	assert(trace.state.status == 12 && memcmp(&out, &saved, sizeof(out)) == 0);
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(trace.calls == 6);
+	puts("PASS: mock RX dequeue, IRQ clear/recheck and arrival race");
+}
+
 int main(void)
 {
+	test_acknowledgement_mock();
 	test_ordered_mock_publication();
 	test_serialized_owner();
 	test_single_observation_dequeue_decision();
