@@ -16,6 +16,7 @@
 #include <linux/io.h>
 #include <linux/ioport.h>
 #include <linux/mailbox_controller.h>
+#include <linux/mailbox_client.h>
 #include <linux/mailbox/exynos-message.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -26,6 +27,7 @@
 /* INTGR1=0x1c is not the AP->APM request register. */
 #define EXYNOS7885_ACPM_INTMR0 0x0010
 #define EXYNOS7885_ACPM_INTMR1 0x0024
+#define EXYNOS7885_ACPM_INTSR1 0x0028
 #define EXYNOS7885_ACPM_MAX_CHANNELS 16U
 #define EXYNOS7885_ACPM_PMIC_CHANNEL 2U
 #define EXYNOS7885_ACPM_MAILBOX_START 0x11c40000
@@ -55,7 +57,32 @@ static int exynos7885_acpm_send(struct mbox_chan *chan, void *data)
 	return 0;
 }
 
+/*
+ * Historical A7 polling reads the low channel bit in INTSR1 and sets
+ * its INTMR1 bit. Only accept an already-masked, idle channel. We do not
+ * initialize or clear shared interrupt registers; ownership is unproven.
+ * A clean sample does not establish firmware synchronization.
+ */
+static int exynos7885_acpm_startup(struct mbox_chan *chan)
+{
+	struct exynos7885_acpm_mbox *mb = dev_get_drvdata(chan->mbox->dev);
+	u32 mask, pending;
+	const u32 bit = BIT(EXYNOS7885_ACPM_PMIC_CHANNEL);
+
+	if (!mb || chan != &chan->mbox->chans[EXYNOS7885_ACPM_PMIC_CHANNEL] ||
+	    !chan->cl || !chan->cl->knows_txdone)
+		return -EINVAL;
+	mask = readl(mb->regs + EXYNOS7885_ACPM_INTMR1);
+	pending = readl(mb->regs + EXYNOS7885_ACPM_INTSR1);
+	if (!(mask & bit))
+		return -EOPNOTSUPP;
+	if (pending & bit)
+		return -EBUSY;
+	return 0;
+}
+
 static const struct mbox_chan_ops exynos7885_acpm_ops = {
+	.startup = exynos7885_acpm_startup,
 	.send_data = exynos7885_acpm_send,
 };
 
