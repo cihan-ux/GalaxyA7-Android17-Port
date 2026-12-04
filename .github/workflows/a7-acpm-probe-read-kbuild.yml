@@ -8,6 +8,8 @@ name: A7 ACPM integrated read planner Kbuild (NO FLASH)
       - 'tests/test_a7_pmic_channel_probe.py'
       - 'tests/native/test_a7_acpm_end_to_end.c'
       - 'tests/test_a7_acpm_read_plan.py'
+      - 'tests/native/test_a7_acpm_mmio_rx.c'
+      - 'tests/test_a7_acpm_mmio_rx.py'
       - '.github/workflows/a7-acpm-probe-read-kbuild.yml'
   workflow_dispatch:
 permissions:
@@ -21,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run real native probe and read planner regression tests
-        run: python3 -m unittest tests.test_a7_pmic_channel_probe tests.test_a7_acpm_read_plan tests.test_a7_acpm_descriptor_snapshot -v
+        run: python3 -m unittest tests.test_a7_pmic_channel_probe tests.test_a7_acpm_read_plan tests.test_a7_acpm_descriptor_snapshot tests.test_a7_acpm_mmio_rx -v
       - name: Install ARM64 build dependencies
         run: |
           sudo apt-get update -qq
@@ -42,8 +44,8 @@ jobs:
             cp "$dir/$name.c" kernel/drivers/firmware/samsung/
             if test -f "$dir/$name.h"; then cp "$dir/$name.h" kernel/drivers/firmware/samsung/; fi
           done
-          cp "$dir"/exynos7885-acpm-mmio-{tx,notify}-lab.{c,h} kernel/drivers/firmware/samsung/
-          ! grep -Eq "exynos7885-acpm-mmio-(tx|notify)-lab" kernel/drivers/firmware/samsung/Makefile
+          cp "$dir"/exynos7885-acpm-mmio-{tx,notify,rx}-lab.{c,h} kernel/drivers/firmware/samsung/
+          ! grep -Eq "exynos7885-acpm-mmio-(tx|notify|rx)-lab" kernel/drivers/firmware/samsung/Makefile
       - name: Verify opt-in configuration and compile built-in archive
         run: |
           set -euo pipefail
@@ -65,10 +67,11 @@ jobs:
       - name: Compile isolated MMIO TX implementation without linking or running
         run: |
           set -euo pipefail
-          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 -j2 drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o
+          make -C kernel O="$GITHUB_WORKSPACE/kbuild-out" ARCH=arm64 LLVM=1 -j2 drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.o
           obj=kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.o
           readelf -h "$obj" | grep 'Machine:.*AArch64'
           readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.o | grep 'Machine:.*AArch64'
-          ! llvm-ar t kbuild-out/drivers/firmware/samsung/built-in.a | grep -Eq 'exynos7885-acpm-mmio-(tx|notify)-lab'
+          readelf -h kbuild-out/drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.o | grep 'Machine:.*AArch64'
+          ! llvm-ar t kbuild-out/drivers/firmware/samsung/built-in.a | grep -Eq 'exynos7885-acpm-mmio-(tx|notify|rx)-lab'
           sha256sum "$obj"
-          echo 'Isolated SRAM TX and notification implementations compiled only; no linkage or execution.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Isolated SRAM TX, notification and RX implementations compiled only; no linkage or execution.' >> "$GITHUB_STEP_SUMMARY"
