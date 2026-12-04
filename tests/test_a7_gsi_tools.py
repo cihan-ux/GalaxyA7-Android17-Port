@@ -113,6 +113,31 @@ class GsiPreparationTests(unittest.TestCase):
         self.assertTrue(any('CONFIG_BPF_JIT disabled' in s for s in report['blockers']))
         self.assertFalse(report['flash_ready'])
 
+    def test_factory_pit_fit_does_not_replace_live_capacity(self):
+        p = {'stock_kernel_release': '4.4.177', 'vendor_vndk': 29,
+             'image_bytes': 2400296960, 'factory_system_reference': {
+                 'capacity_bytes': 4093640704, 'device_type': 'MMC',
+                 'block_bytes': 512, 'block_count': 7995392}}
+        result = assess(p, [29])
+        self.assertTrue(result['fits_factory_reference_before_reserved_space'])
+        self.assertEqual(result['factory_reference_remaining_bytes'], 1693343744)
+        self.assertTrue(any('Exact physical system partition size unknown' in s for s in result['blockers']))
+        self.assertFalse(result['flash_ready'])
+        p['factory_system_reference']['capacity_bytes'] += 1
+        self.assertIsNone(assess(p, [29])['fits_factory_reference_before_reserved_space'])
+
+    def test_old_manifest_level_missing_from_system_inventory(self):
+        p = {'stock_kernel_release': '4.4.177', 'vendor_vndk': 29, 'image_bytes': 100,
+             'stock_manifest_target_levels_observed': [1],
+             'candidate_system_fcm_levels_observed': [7, 8, 202404, 202504, 202604]}
+        result = assess(p, [29])
+        self.assertEqual(result['manifest_levels_absent_from_candidate_system'], [1])
+        self.assertTrue(any('merged checkvintf required' in s for s in result['blockers']))
+        self.assertFalse(result['flash_ready'])
+        result = assess(p, [29], {'vintf': [{'root': 'manifest', 'target_level': '7'}]})
+        self.assertEqual(result['manifest_levels_absent_from_candidate_system'], [])
+        self.assertFalse(result['flash_ready'])
+
     def test_new_kernel_and_vndk_alone_do_not_prove_hardware(self):
         result = assess({'stock_kernel_release': '6.15.0', 'vendor_vndk': 29,
                          'image_bytes': 100}, [29], {'physical_system_partition_bytes': 200})
