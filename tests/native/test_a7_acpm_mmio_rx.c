@@ -14,6 +14,11 @@ static unsigned char mailbox_regs[0x1000];
 static u64 clock_ns;
 static unsigned int mask, inject, sleeps, fail_alloc;
 static unsigned int ack_writes, clear_writes, reassert_writes, arrival, stuck_clear;
+static unsigned int actual_tx, actual_doorbells, fw_error;
+struct mutex { unsigned int held; };
+static void mutex_init(struct mutex *m) { m->held = 0; }
+static void mutex_lock(struct mutex *m) { assert(!m->held); m->held = 1; }
+static void mutex_unlock(struct mutex *m) { assert(m->held); m->held = 0; }
 
 static unsigned int readl(const void *ptr)
 {
@@ -45,7 +50,7 @@ static void usleep_range(unsigned int min, unsigned int max)
 	sleeps++;
 	clock_ns += 1000000ULL;
 	if (inject && sleeps == 1U)
-		firmware_reply(&fake, 0, 0x55, inject == 2U ? 1U : 0U);
+		firmware_reply(&fake, fw_error, 0x55, inject == 2U ? 1U : 0U);
 }
 
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-rx-lab.c"
@@ -56,6 +61,32 @@ static void writel(unsigned int value, void *ptr)
 {
 	uintptr_t p = (uintptr_t)ptr;
 	uintptr_t base = (uintptr_t)mailbox_regs;
+	if (p == base + 0x08U) {
+		assert(value == 0x40000U && fake.tx_stage == 5U);
+		actual_doorbells++;
+		fake.tx_stage = 8U;
+		fake.notifications++;
+		return;
+	}
+	if (p >= (uintptr_t)fake.ram + TX_BASE &&
+	    p < (uintptr_t)fake.ram + TX_BASE + DEPTH * 16U) {
+		unsigned int offset = (unsigned int)(p - (uintptr_t)fake.ram);
+		if (fake.tx_stage == 8U) fake.tx_stage = 0;
+		assert(fake.tx_stage < 4U);
+		assert(offset == TX_BASE + get(&fake, 0, TX_FRONT) * 16U + fake.tx_stage * 4U);
+		put(&fake, offset, value);
+		fake.tx_stage++;
+		actual_tx++;
+		return;
+	}
+	if (p == (uintptr_t)fake.ram + TX_FRONT) {
+		assert(fake.tx_stage == 4U);
+		assert(value == (get(&fake, 0, TX_FRONT) + 1U) % DEPTH);
+		put(&fake, TX_FRONT, value);
+		fake.tx_stage++;
+		actual_tx++;
+		return;
+	}
 	ack_writes++;
 	if (p >= base && p < base + sizeof(mailbox_regs)) {
 		assert(value == PMIC_BIT);
@@ -79,6 +110,9 @@ static void writel(unsigned int value, void *ptr)
 	put(&fake, RX_REAR, value);
 }
 #include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-ack-lab.c"
+#include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-tx-lab.c"
+#include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-notify-lab.c"
+#include "../../port/linux-6.15/drivers/firmware/samsung/exynos7885-acpm-mmio-session-lab.c"
 
 static void setup(struct a7_acpm_read_owner *owner,
 		  struct a7_acpm_mmio_tx *tx, struct a7_acpm_mmio_notify *notify)
@@ -94,6 +128,7 @@ static void setup(struct a7_acpm_read_owner *owner,
 	mask = PMIC_BIT;
 	inject = sleeps = fail_alloc = 0;
 	ack_writes = clear_writes = reassert_writes = arrival = stuck_clear = 0;
+	actual_tx = actual_doorbells = fw_error = 0;
 }
 
 static void test_ack(void)
@@ -142,6 +177,65 @@ static void test_ack(void)
 	puts("PASS: seven physical ACK paths on fake MMIO, including arrival race");
 }
 
+static void session_fixture(struct a7_acpm_mmio_session *session)
+{
+	fixture(&fake);
+	memset(session, 0, sizeof(*session));
+	clock_ns = 100000000ULL;
+	mask = PMIC_BIT;
+	inject = 1;
+	sleeps = fail_alloc = fw_error = 0;
+	ack_writes = clear_writes = reassert_writes = arrival = stuck_clear = 0;
+	actual_tx = actual_doorbells = 0;
+	assert(!a7_acpm_mmio_session_init(session, fake.ram, mailbox_regs, &fake.geometry));
+}
+
+static void test_session(void)
+{
+	struct a7_acpm_mmio_session session;
+	unsigned char out;
+	unsigned int i, scenario, writes;
+
+	session_fixture(&session);
+	for (i = 0; i < 70; i++) {
+		sleeps = 0;
+		out = 0xaa;
+		assert(!a7_acpm_mmio_session_read(&session, 1, 0x4f, 20, &out));
+		assert(out == 0x55 && session.owner.generation == i + 1);
+		assert(session.owner.plan.sequence == i % 63U + 1U);
+		assert(!session.fault && session.owner.phase == A7_ACPM_OWNER_IDLE);
+		assert(fake.status == OTHER_BIT && !session.lock.held);
+	}
+	assert(actual_tx == 350 && actual_doorbells == 70 && ack_writes == 140);
+	assert(a7_acpm_mmio_session_read(&session, 1, 0x51, 20, &out) == -EINVAL);
+	assert(actual_doorbells == 70 && !session.fault);
+	a7_acpm_mmio_session_close(&session);
+	assert(a7_acpm_mmio_session_read(&session, 0, 0, 20, &out) < 0);
+	assert(a7_acpm_mmio_session_init(&session, fake.ram, mailbox_regs, &fake.geometry) < 0);
+	assert(actual_doorbells == 70);
+
+	for (scenario = 0; scenario < 6; scenario++) {
+		session_fixture(&session);
+		out = 0xaa;
+		switch (scenario) {
+		case 0: inject = 0; break;
+		case 1: inject = 2; break;
+		case 2: fw_error = 2; break;
+		case 3: arrival = 1; break;
+		case 4: mask = 0; break;
+		case 5: fail_alloc = 1; break;
+		}
+		assert(a7_acpm_mmio_session_read(&session, 0, 0, 20, &out) < 0);
+		assert(out == 0xaa && session.fault && !session.lock.held);
+		writes = actual_tx + actual_doorbells + ack_writes;
+		assert(a7_acpm_mmio_session_read(&session, 0, 0, 20, &out) < 0);
+		assert(writes == actual_tx + actual_doorbells + ack_writes);
+		if (scenario == 4) assert(!writes);
+		a7_acpm_mmio_session_close(&session);
+	}
+	puts("PASS: 70 full MMIO session transactions, six sticky failures and close");
+}
+
 int main(void)
 {
 	struct a7_acpm_read_owner owner;
@@ -183,5 +277,6 @@ int main(void)
 	assert(a7_acpm_mmio_wait_reply(&notify, &tx, &owner, &fake.geometry, start) == -EIO);
 	puts("PASS: eight actual RX polling paths with fake MMIO; no dequeue");
 	test_ack();
+	test_session();
 	return 0;
 }
