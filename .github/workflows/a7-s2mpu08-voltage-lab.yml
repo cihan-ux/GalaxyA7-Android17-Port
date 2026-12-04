@@ -10,6 +10,13 @@ name: Linux 6.15 S2MPU08 LDO2/LDO35 voltage-only ARM64 source compile
       - 'tools/check_s2mpu08_a7_voltage_lab.py'
       - 'tools/check_s2mpu08_a7_legacy_enum.py'
       - 'tests/test_s2mpu08_a7_legacy_enum.py'
+  pull_request:
+    paths:
+      - '.github/workflows/a7-s2mpu08-voltage-lab.yml'
+      - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-*.c'
+      - 'port/linux-6.15/drivers/regulator/s2mpu08-a7-*.h'
+      - 'tests/native/test_s2mpu08_a7_*.c'
+      - 'tests/test_s2mpu08_a7_*.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/check_s2mpu08_a7_voltage_lab.py
+          python3 -m unittest discover -s tests -p test_s2mpu08_a7_read_state_lab.py -v
           python3 -m unittest discover -s tests -p test_s2mpu08_a7_voltage_lab.py -v
           python3 -m unittest discover -s tests -p test_s2mpu08_a7_legacy_enum.py -v
 
@@ -82,7 +90,8 @@ jobs:
           set -euo pipefail
           cp port/linux-6.15/drivers/regulator/s2mpu08-a7-voltage-lab.c kernel/drivers/regulator/
           cp port/linux-6.15/drivers/regulator/s2mpu08-a7-voltage-lab.h kernel/drivers/regulator/
-          ! grep -q 's2mpu08-a7-voltage-lab' kernel/drivers/regulator/Makefile
+          cp port/linux-6.15/drivers/regulator/s2mpu08-a7-read-state-lab.{c,h} kernel/drivers/regulator/
+          ! grep -Eq 's2mpu08-a7-(voltage|read-state)-lab' kernel/drivers/regulator/Makefile
           git -C kernel diff --check
           mkdir -p voltage-evidence
           echo 'NO regulator Kconfig / Makefile integration; NO probe and NO hardware I/O' \
@@ -95,7 +104,7 @@ jobs:
           make -C kernel O="$GITHUB_WORKSPACE/voltage-out" ARCH=arm64 LLVM=1 defconfig \
             2>&1 | tee voltage-evidence/defconfig.log
           make -C kernel -j2 O="$GITHUB_WORKSPACE/voltage-out" ARCH=arm64 LLVM=1 \
-            drivers/regulator/s2mpu08-a7-voltage-lab.o \
+            drivers/regulator/s2mpu08-a7-voltage-lab.o drivers/regulator/s2mpu08-a7-read-state-lab.o \
             2>&1 | tee voltage-evidence/build.log
 
       - name: Confirm compiled AArch64 source port and record checksums
@@ -106,7 +115,8 @@ jobs:
           test -s "$obj"
           readelf -h "$obj" | tee voltage-evidence/elf-header.txt
           readelf -h "$obj" | grep -q 'Machine:.*AArch64'
-          sha256sum "$obj" | tee voltage-evidence/arm64-object-sha256.txt
+          readelf -h voltage-out/drivers/regulator/s2mpu08-a7-read-state-lab.o | grep -q 'Machine:.*AArch64'
+          sha256sum "$obj" voltage-out/drivers/regulator/s2mpu08-a7-read-state-lab.o | tee voltage-evidence/arm64-object-sha256.txt
 
       - name: Archive source build evidence, never hardware artifacts
         if: always()
@@ -127,6 +137,6 @@ jobs:
             echo '## S2MPU08 LDO2/LDO35 Linux 6.15 research-only voltage metadata'
             echo 'Real C voltage conversion tested on host; real AArch64 kernel object build attempted.'
             echo 'NO platform binding, MFD, ACPM/SPEEDY, physical regulator control or flashable kernel.'
-            echo 'The rev0 LDO35/LDO36 coupled workaround is NOT implemented.'
+            echo 'The rev0 LDO35 enabled-state query is modeled; coupled writes remain NOT implemented.'
             echo 'A successful test does not resolve the verified PMIC or Android 17 boot blocker.'
           } >> "$GITHUB_STEP_SUMMARY"
