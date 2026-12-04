@@ -183,3 +183,30 @@ This adds no production DTS, MMIO backend, regulator or flash image.
 The next meaningful hardware milestone is to establish the live A7 ACPM
 firmware geometry/ownership and board DTS prerequisites before binding
 an active transport. Do not infer those from additional mock success.
+
+## Isolated kernel MMIO TX publication stage
+
+The previous regulator/ACPM mock integration and ARM64 objects passed
+47396802198 and 47396802244. In the pinned Linux mailbox core, a positive
+mbox_send_message result can be only a software queue token; msg_submit
+sets active_req only if send_data succeeds. tx_prepare is atomic and
+cannot return an error. Do not treat the token or tx_prepare as confirmed
+firmware delivery, and do not queue stack-lifetime messages. txdone is
+software queue progression, not a PMIC acknowledgement.
+
+The new exynos7885-acpm-mmio-tx-lab.c is an isolated explicit kernel
+object (not linked into built-in.a, no callers). It reuses the descriptor
+and request validators, requires an empty, matching channel-2 polling
+snapshot, recomputes the prepared packet, writes the four payload words
+with writel, uses wmb and readback, checks the four ring indices again,
+then publishes and reads back TX front. A single-use staged/fault
+state prevents automatic retries. A failure after any write is ambiguous:
+the owner faults and no rollback is attempted. A staged front is not
+a doorbell or a remote acceptance. No real hardware transaction is
+permitted, no DT is enabled, and the mock callbacks still must not be
+used for MMIO. These ordering operations are an implementation proposal,
+not proof of Samsung SRAM visibility or firmware synchronization.
+Before integrating this object, establish the synchronous mailbox
+notification contract, status/IRQ acknowledgement ownership, real
+timeout and lifetime/teardown behavior; then review the complete
+transport and physical recovery procedure. No boot or flash artifact.
