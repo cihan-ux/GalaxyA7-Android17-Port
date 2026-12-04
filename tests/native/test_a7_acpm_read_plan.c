@@ -575,8 +575,95 @@ static void test_serialized_owner(void)
 	puts("PASS: serialized owner rejects stale completion and faults on ambiguous transport");
 }
 
+struct mock_tx_trace {
+	unsigned int count, fail_at;
+	enum a7_acpm_tx_event event[8];
+	unsigned int offset[8], value[8];
+};
+
+static int mock_tx_sink(void *context, enum a7_acpm_tx_event event,
+			unsigned int offset, unsigned int value)
+{
+	struct mock_tx_trace *trace = context;
+	unsigned int i = trace->count++;
+	assert(i < 8);
+	trace->event[i] = event;
+	trace->offset[i] = offset;
+	trace->value[i] = value;
+	return trace->fail_at == trace->count ? -1 : 0;
+}
+
+static void test_ordered_mock_publication(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0}, altered;
+	struct a7_acpm_read_owner owner = {0}, prepared;
+	struct mock_tx_trace trace = {0};
+	unsigned int i;
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f,
+				    3, 3, 0, 0, 100, 20) == 0);
+	prepared = owner;
+	assert(a7_acpm_owner_publish_mock(&owner, 0, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(trace.count == 0 && owner.phase == A7_ACPM_OWNER_PREPARED);
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_WAITING && trace.count == 8);
+	for (i = 0; i < 4; i++) {
+		assert(trace.event[i] == A7_ACPM_TX_WORD);
+		assert(trace.offset[i] == 0x230U + i * 4U);
+		assert(trace.value[i] == prepared.plan.request.word[i]);
+	}
+	assert(trace.event[4] == A7_ACPM_TX_ORDER_PAYLOAD);
+	assert(trace.event[5] == A7_ACPM_TX_FRONT && trace.offset[5] == 0x104U);
+	assert(trace.value[5] == 0U);
+	assert(trace.event[6] == A7_ACPM_TX_ORDER_FRONT);
+	assert(trace.event[7] == A7_ACPM_TX_DOORBELL);
+	assert(trace.offset[7] == 8U && trace.value[7] == 0x40000U);
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(trace.count == 8);
+
+	/* Fail at every publication event, then prove retry is blocked. */
+	for (i = 1; i <= 8; i++) {
+		owner = prepared;
+		memset(&trace, 0, sizeof(trace));
+		trace.fail_at = i;
+		assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+			3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.count == i);
+		assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+			3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+		assert(trace.count == i);
+	}
+
+	/* Changed geometry/indices or tampered command: no events emitted. */
+	memset(&trace, 0, sizeof(trace)); owner = prepared; altered = ch;
+	altered.ch.rx_front = 0x110U;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &altered,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	owner = prepared;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		2, 2, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	owner = prepared; owner.plan.request.word[1] = 1U;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	puts("PASS: ordered mock publication and all eight injected failure stages");
+}
+
 int main(void)
 {
+	test_ordered_mock_publication();
 	test_serialized_owner();
 	test_single_observation_dequeue_decision();
 	test_lifecycle_corruption_and_cross_session_clock();
