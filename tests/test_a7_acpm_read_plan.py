@@ -33,6 +33,7 @@ class ReadPlanSafetyTests(unittest.TestCase):
             self.assertIn("one observation yields lifecycle and dequeue proposal", run.stdout)
             self.assertIn("serialized owner rejects stale completion", run.stdout)
             self.assertIn("ordered mock publication and all eight injected failure stages", run.stdout)
+            self.assertIn("mock RX dequeue, IRQ clear/recheck and arrival race", run.stdout)
 
     def test_original_offline_lifecycle(self):
         self.assertEqual(audit(self.source, self.header), [])
