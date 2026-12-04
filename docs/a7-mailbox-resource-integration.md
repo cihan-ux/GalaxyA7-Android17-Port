@@ -151,3 +151,17 @@ indices nor an acquired mailbox establishes firmware synchronization.
 No transaction, SRAM write, IRQ handling, regulator enable, production DTS
 or bootable Image is added. Actual AArch64 compilation of this new delta
 and live firmware validation remain outstanding.
+
+## Follow-up: compile-time read planner integration
+
+The diagnostic composite now includes the existing read planner and frame
+encoder objects in its default-off Kbuild patch. After successful channel
+acquisition and descriptor revalidation, the probe performs an ordinary-RAM
+planning check using the validated TX indices and a synthetic TOP/register
+zero request and fake clock. These inputs are test values, not a hardware
+read or a firmware timeout specification. The temporary lifecycle is
+discarded, and private channel state is published only if planning succeeds.
+The native driver harness now links the same planner and encoder, tests
+invalid and full TX geometry and verifies no mock SRAM bytes change.
+The probe still sends no message, consumes no RX entry, uses no live
+timeout, and enables no regulator or DTS node.
