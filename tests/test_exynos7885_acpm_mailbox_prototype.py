@@ -85,5 +85,21 @@ class MailboxPrototypeTests(unittest.TestCase):
                            "msg->chan_id >= 1024U"), OLD, NEW, "", "", OLD_IMPL))
 
 
+    def test_reject_sram_or_wrong_size_as_mailbox_resource(self):
+        for original, changed in (("0x11c40000", "0x02052000"),
+                                  ("0x1000", "0x1b000"),
+                                  ("resource_size(res) !=", "resource_size(res) ==")):
+            with self.subTest(changed=changed):
+                self.assertTrue(audit(self.c.replace(original, changed),
+                                      OLD, NEW, "", "", OLD_IMPL))
+
+    def test_reject_missing_machine_and_exclusive_resource_guards(self):
+        for guard in ('if (!of_machine_is_compatible("samsung,a7y18lte"))',
+                      'platform_get_resource(pdev, IORESOURCE_MEM, 1)'):
+            with self.subTest(guard=guard):
+                self.assertTrue(audit(self.c.replace(guard, "0"),
+                                      OLD, NEW, "", "", OLD_IMPL))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -190,3 +190,8 @@ Bir sonraki bağımlılık, sürüm denetimi korunarak çalışan bir A7 kernel/
 uygulamasıdır. Hazır GSI'yi yeniden paketlemek bu somut kernel eksikliğini
 gidermez. Güç/depolama driverları ve DTB henüz tamamlanmadığı için önceki
 6.15 Image bir telefon testine hazır sayılmıyor.
+
+Sonraki kernel çalışması: [mailbox kaynak ayrımı ve kanal başlatma
+checkpoint'i](a7-mailbox-resource-integration.md). Kaynak doğrulaması
+eklendi ve gerçek AArch64 driver nesnesi yeniden derlendi; genel GS101
+protokolünün A7 sabit-kanal modeliyle uyuşmadığı sonraki engel kaydedildi.
