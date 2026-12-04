@@ -7,21 +7,33 @@
 #include <linux/mutex.h>
 #include <linux/regulator/driver.h>
 #include "s2mpu08-a7-read-state-lab.h"
+#include "../firmware/samsung/exynos7885-acpm-pmic-client-lab.h"
 
 struct s2mpu08_a7_read_context {
 	struct mutex lock;
-	s2mpu08_a7_read_byte read;
-	void *context;
+	struct a7_acpm_pmic_read_client *client;
 };
 
-/* Caller must initialize lock and retain the context for every query. */
+/* Unregistered adapter: caller owns the lab client lifetime and mutex. */
+int s2mpu08_a7_read_context_init(struct s2mpu08_a7_read_context *ctx,
+		struct a7_acpm_pmic_read_client *client)
+{
+	if (!ctx || !client || !client->exchange || client->fault ||
+	    client->owner.phase != A7_ACPM_OWNER_IDLE)
+		return -EINVAL;
+	mutex_init(&ctx->lock);
+	ctx->client = client;
+	return 0;
+}
+
+/* Caller retains the context for every query. */
 static int a7_query(struct regulator_dev *rdev, struct s2mpu08_a7_state *state)
 {
 	struct s2mpu08_a7_read_context *ctx = rdev_get_drvdata(rdev);
 	unsigned int rail;
 	int ret;
 
-	if (!ctx || !ctx->read)
+	if (!ctx || !ctx->client)
 		return -EINVAL;
 	switch (rdev_get_id(rdev)) {
 	case S2MPU08_A7_LDO2_LEGACY_ENUM_ID:
@@ -34,7 +46,7 @@ static int a7_query(struct regulator_dev *rdev, struct s2mpu08_a7_state *state)
 		return -EINVAL;
 	}
 	mutex_lock(&ctx->lock);
-	ret = s2mpu08_a7_read_state(ctx->read, ctx->context, rail, state);
+	ret = s2mpu08_a7_read_state(a7_acpm_pmic_read_byte, ctx->client, rail, state);
 	mutex_unlock(&ctx->lock);
 	return ret ? -EIO : 0;
 }
