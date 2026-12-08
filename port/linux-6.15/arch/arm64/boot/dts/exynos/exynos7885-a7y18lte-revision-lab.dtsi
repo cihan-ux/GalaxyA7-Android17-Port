@@ -19,7 +19,10 @@
 
 /* Legacy touchscreen bus at 0x13870000. Power and driver not validated. */
 &i2c_4 {
+	/* The s3c2440 fallback driver reads the Samsung timing properties. */
 	clock-frequency = <400000>;
+	samsung,i2c-max-bus-freq = <400000>;
+	samsung,i2c-sda-delay = <100>;
 	status = "disabled";
 };
 
