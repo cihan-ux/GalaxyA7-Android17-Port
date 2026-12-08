@@ -79,6 +79,12 @@ def vintf_summary(paths):
         for hal in root.findall('hal'):
             name = hal.findtext('name', '')
             versions = [v.text or '' for v in hal.findall('version')]
+            if root.tag == 'manifest' and hal.get('format', 'hidl') == 'hidl':
+                for fqname in hal.findall('fqname'):
+                    match = re.fullmatch(r'@([0-9]+[.][0-9]+)::[A-Za-z_][A-Za-z0-9_]*/[^/\s]+',
+                                         (fqname.text or '').strip())
+                    if match and match[1] not in versions:
+                        versions.append(match[1])
             if not re.fullmatch(r'[A-Za-z0-9_.@+-]+', name):
                 continue
             hals.append({'name': name, 'versions': [v for v in versions
