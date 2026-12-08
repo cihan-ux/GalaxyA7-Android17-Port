@@ -1,5 +1,10 @@
 name: A7 three revision device trees (DISABLED HARDWARE)
 'on':
+  push:
+    branches: [dev/android17-gsi]
+    paths:
+      - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
+      - '.github/workflows/a7-board-revision-dtb-lab.yml'
   pull_request:
     paths:
       - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
@@ -77,6 +82,8 @@ jobs:
             bus=/soc@0/i2c@13870000
             test "$(fdtget -t s "$dtb" "$bus" status)" = disabled
             test "$(fdtget -t u "$dtb" "$bus" clock-frequency)" = 400000
+            test "$(fdtget -t u "$dtb" "$bus" samsung,i2c-max-bus-freq)" = 400000
+            test "$(fdtget -t u "$dtb" "$bus" samsung,i2c-sda-delay)" = 100
             test "$(fdtget -t s "$dtb" "$bus/touchscreen@$addr" compatible)" = "$touch"
             test "$(fdtget -t x "$dtb" "$bus/touchscreen@$addr" reg)" = "$addr"
             test "$(fdtget -t s "$dtb" "$bus/touchscreen@$addr" status)" = disabled
