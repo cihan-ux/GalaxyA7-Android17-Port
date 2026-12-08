@@ -70,6 +70,19 @@ class StockGsiDiagnosticsTests(unittest.TestCase):
             if command[3] == 'getprop':
                 self.assertEqual(len(command), 5)  # no unfiltered getprop
 
+    def test_manifest_fqname_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'manifest.xml'
+            path.write_text('<manifest><hal><name>android.hardware.radio</name>'
+                            '<fqname>@1.4::IRadio/slot1</fqname>'
+                            '<fqname>@1.4::IRadio/slot2</fqname>'
+                            '<fqname>@1.5::IRadio</fqname></hal>'
+                            '<hal format="aidl"><name>example</name>'
+                            '<fqname>IRadio/slot1</fqname></hal></manifest>')
+            hals = vintf_summary([path])[0]['hals']
+        self.assertEqual(hals, [{'name': 'android.hardware.radio', 'versions': ['1.4']},
+                                {'name': 'example', 'versions': []}])
+
     def test_vintf_summary_excludes_instances_and_private_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'private-name.xml'
