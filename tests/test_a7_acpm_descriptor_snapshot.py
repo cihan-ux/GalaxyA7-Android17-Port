@@ -1,5 +1,7 @@
 """Mutation checks for ACPM read-only descriptor snapshot source."""
 import sys
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +14,29 @@ class DescriptorSnapshotSafetyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = SRC.read_text()
         cls.header = HDR.read_text()
+
+    def test_native_single_rx_observation(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "descriptor"
+            build = subprocess.run([
+                "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I" + str(SRC.parent), str(SRC),
+                str(SRC.parent / "exynos7885-acpm-sram-abi-lab.c"),
+                str(root / "tests/native/test_a7_acpm_descriptor_snapshot.c"),
+                "-o", str(exe)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("bounded single RX observation", run.stdout)
+
+    def test_reject_missing_rx_observation_guards(self):
+        for guard, wrong in (
+            ("!a7_same_geometry(expected, before)", "a7_same_geometry(expected, before)"),
+            ("!a7_equal_bytes(before, &after, sizeof(after))", "0"),
+            ("if (idle_only ||", "if (0 ||"),
+        ):
+            self.assertTrue(audit(self.source.replace(guard, wrong), self.header))
 
     def test_source_keeps_inert_guards(self):
         self.assertEqual(audit(self.source, self.header), [])

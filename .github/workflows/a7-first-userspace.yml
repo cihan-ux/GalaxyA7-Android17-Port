@@ -1,0 +1,91 @@
+name: A7 first kernel userspace (RAM-only, NOT FLASHABLE)
+'on':
+  pull_request:
+    paths:
+      - '.github/workflows/a7-first-userspace.yml'
+      - 'port/linux-6.15/first-boot/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  first-userspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install cross compiler and archive inspection tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user cpio
+      - name: Compile static ARM64 PID 1 and smoke-test without mounts
+        run: |
+          set -euo pipefail
+          mkdir -p first-userspace
+          aarch64-linux-gnu-gcc -static -Os -Wall -Wextra -Werror \
+            port/linux-6.15/first-boot/init.c -o first-userspace/init-aarch64
+          aarch64-linux-gnu-strip first-userspace/init-aarch64
+          readelf -h first-userspace/init-aarch64 | grep 'Machine:.*AArch64'
+          ! readelf -l first-userspace/init-aarch64 | grep -q INTERP
+          test "$(qemu-aarch64 first-userspace/init-aarch64 --self-test)" = A7_FIRST_USERSPACE_SELFTEST
+          if qemu-aarch64 first-userspace/init-aarch64; then
+            echo 'PID other than 1 unexpectedly accepted' >&2
+            exit 1
+          fi
+      - name: Build deterministic initramfs using pinned kernel archive generator
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 \
+            https://raw.githubusercontent.com/Mollomm1/linux-exynos7885/c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c/usr/gen_init_cpio.c \
+            -o first-userspace/gen_init_cpio.c
+          cc -O2 first-userspace/gen_init_cpio.c -o first-userspace/gen_init_cpio
+          cp port/linux-6.15/first-boot/initramfs.list first-userspace/
+          cd first-userspace
+          ./gen_init_cpio -t 0 initramfs.list > first-userspace.cpio
+          ./gen_init_cpio -t 0 initramfs.list > repeat.cpio
+          cmp first-userspace.cpio repeat.cpio
+          gzip -n -9 -c first-userspace.cpio > first-userspace.cpio.gz
+          cpio -it < first-userspace.cpio | sort > archive-list.txt
+          printf '%s\n' dev dev/console dev/null init proc sys | sort > expected.txt
+          diff -u expected.txt archive-list.txt
+          sha256sum init-aarch64 first-userspace.cpio.gz > sha256.txt
+          cat sha256.txt
+      - name: Preserve RAM-only research payload (no boot image)
+        uses: actions/upload-artifact@v4
+        with:
+          name: A7-first-userspace-RAM-only-NOT-FLASHABLE
+          path: |
+            first-userspace/first-userspace.cpio.gz
+            first-userspace/archive-list.txt
+            first-userspace/sha256.txt
+          retention-days: 7
+      - name: Build Linux 6.15 ARM64 virtual kernel
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm flex bison bc libssl-dev libelf-dev
+          git clone --depth 1 --branch v6.15 https://github.com/torvalds/linux.git first-userspace/linux
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          first-userspace/linux/scripts/config --file first-userspace/linux/.config -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e PROC_FS -e SYSFS -e SERIAL_AMBA_PL011 -e SERIAL_AMBA_PL011_CONSOLE
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
+      - name: Boot virtual ARM64 kernel with research initramfs
+        run: |
+          set -euo pipefail
+          rc=0
+          timeout 90s qemu-system-aarch64 -nic none -machine virt -cpu cortex-a57 -m 1024 -smp 2 -nographic -no-reboot -kernel first-userspace/linux/arch/arm64/boot/Image -initrd first-userspace/first-userspace.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > first-userspace/qemu-boot.log 2>&1 || rc=$?
+          cat first-userspace/qemu-boot.log
+          test "$rc" -eq 124
+          grep -q A7_FIRST_USERSPACE_ENTERED first-userspace/qemu-boot.log
+          grep -q A7_FIRST_USERSPACE_READY first-userspace/qemu-boot.log
+      - name: Preserve virtual boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: A7-virtual-kernel-boot-log
+          path: first-userspace/qemu-boot.log
+          if-no-files-found: ignore
+      - name: State hardware limitations
+        if: always()
+        run: |
+          echo 'Generic ARM64 virtual kernel boot is a CI test; consult its step result. This is not an Exynos hardware boot. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"
