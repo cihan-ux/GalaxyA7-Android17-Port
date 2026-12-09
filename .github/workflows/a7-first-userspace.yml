@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           rc=0
-          timeout 90s qemu-system-aarch64 -machine virt -cpu cortex-a57 -m 1024 -smp 2 -nographic -no-reboot -kernel first-userspace/linux/arch/arm64/boot/Image -initrd first-userspace/first-userspace.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > first-userspace/qemu-boot.log 2>&1 || rc=$?
+          timeout 90s qemu-system-aarch64 -nic none -machine virt -cpu cortex-a57 -m 1024 -smp 2 -nographic -no-reboot -kernel first-userspace/linux/arch/arm64/boot/Image -initrd first-userspace/first-userspace.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > first-userspace/qemu-boot.log 2>&1 || rc=$?
           cat first-userspace/qemu-boot.log
           test "$rc" -eq 124
           grep -q A7_FIRST_USERSPACE_ENTERED first-userspace/qemu-boot.log
@@ -86,5 +86,6 @@ jobs:
           path: first-userspace/qemu-boot.log
           if-no-files-found: ignore
       - name: State hardware limitations
+        if: always()
         run: |
-          echo 'Static init and cpio plus generic ARM64 virtual kernel boot tested; this is not an Exynos hardware boot. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Generic ARM64 virtual kernel boot is a CI test; consult its step result. This is not an Exynos hardware boot. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"
