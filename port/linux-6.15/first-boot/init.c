@@ -14,10 +14,13 @@ static void marker(const char *text)
 {
 	int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
 	if (fd >= 0) {
-		(void)write(fd, text, strlen(text));
+		if (write(fd, text, strlen(text)) < 0) {
+			/* Continue to the inherited console on failure. */
+		}
 		close(fd);
 	}
-	(void)write(STDERR_FILENO, text, strlen(text));
+	if (write(STDERR_FILENO, text, strlen(text)) < 0)
+		return;
 }
 
 static int ram_mount(const char *type, const char *dir)
