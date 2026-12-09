@@ -10,7 +10,7 @@ permissions:
 jobs:
   first-userspace:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -60,6 +60,31 @@ jobs:
             first-userspace/archive-list.txt
             first-userspace/sha256.txt
           retention-days: 7
+      - name: Build Linux 6.15 ARM64 virtual kernel
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm flex bison bc libssl-dev libelf-dev
+          git clone --depth 1 --branch v6.15 https://github.com/torvalds/linux.git first-userspace/linux
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          first-userspace/linux/scripts/config --file first-userspace/linux/.config -e BLK_DEV_INITRD -e RD_GZIP -e DEVTMPFS -e PROC_FS -e SYSFS -e SERIAL_AMBA_PL011 -e SERIAL_AMBA_PL011_CONSOLE
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make -C first-userspace/linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image
+      - name: Boot virtual ARM64 kernel with research initramfs
+        run: |
+          set -euo pipefail
+          rc=0
+          timeout 90s qemu-system-aarch64 -machine virt -cpu cortex-a57 -m 1024 -smp 2 -nographic -no-reboot -kernel first-userspace/linux/arch/arm64/boot/Image -initrd first-userspace/first-userspace.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > first-userspace/qemu-boot.log 2>&1 || rc=$?
+          cat first-userspace/qemu-boot.log
+          test "$rc" -eq 124
+          grep -q A7_FIRST_USERSPACE_ENTERED first-userspace/qemu-boot.log
+          grep -q A7_FIRST_USERSPACE_READY first-userspace/qemu-boot.log
+      - name: Preserve virtual boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: A7-virtual-kernel-boot-log
+          path: first-userspace/qemu-boot.log
+          if-no-files-found: ignore
       - name: State hardware limitations
         run: |
-          echo 'Only static init and cpio built; QEMU user-mode tests do not boot a kernel. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Static init and cpio plus generic ARM64 virtual kernel boot tested; this is not an Exynos hardware boot. No storage, USB, Android, device DT enablement or flashable image.' >> "$GITHUB_STEP_SUMMARY"
