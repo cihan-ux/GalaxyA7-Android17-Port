@@ -8,6 +8,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 static void marker(const char *text)
@@ -30,6 +31,40 @@ static int ram_mount(const char *type, const char *dir)
 	return mount(type, dir, type, MS_NOSUID | MS_NOEXEC, NULL);
 }
 
+/* This probes the running kernel's generic timer, not an Exynos clock rate. */
+static int timer_probe(void)
+{
+	struct timespec before, after, delay = { .tv_sec = 0, .tv_nsec = 100000000 };
+
+	if (clock_gettime(CLOCK_MONOTONIC, &before))
+		return -1;
+	while (nanosleep(&delay, &delay)) {
+		if (errno != EINTR)
+			return -1;
+	}
+	if (clock_gettime(CLOCK_MONOTONIC, &after))
+		return -1;
+	/* A successful 100 ms sleep must advance CLOCK_MONOTONIC by at least
+	 * 90 ms; tolerate minor measurement/rounding differences.
+	 */
+	long long elapsed = (after.tv_sec - before.tv_sec) * 1000000000LL
+			    + after.tv_nsec - before.tv_nsec;
+	return elapsed >= 90000000LL ? 0 : -1;
+}
+
+static void report_cpu_count(void)
+{
+	char buf[96];
+	long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+	if (cpus <= 0) {
+		marker("<3>A7_FIRST_USERSPACE_CPU_COUNT_FAILED\n");
+		return;
+	}
+	int n = snprintf(buf, sizeof(buf), "<5>A7_FIRST_USERSPACE_CPUS=%ld\n", cpus);
+	if (n > 0 && (size_t)n < sizeof(buf))
+		marker(buf);
+}
+
 int main(int argc, char **argv)
 {
 	int dev, proc, sys;
@@ -46,10 +81,16 @@ int main(int argc, char **argv)
 	marker("<5>A7_FIRST_USERSPACE_ENTERED\n");
 	proc = ram_mount("proc", "/proc");
 	sys = ram_mount("sysfs", "/sys");
-	if (!dev && !proc && !sys)
+	if (!dev && !proc && !sys) {
 		marker("<5>A7_FIRST_USERSPACE_READY\n");
-	else
+		report_cpu_count();
+		if (!timer_probe())
+			marker("<5>A7_FIRST_USERSPACE_TIMER_OK\n");
+		else
+			marker("<3>A7_FIRST_USERSPACE_TIMER_FAILED\n");
+	} else {
 		marker("<3>A7_FIRST_USERSPACE_MOUNT_FAILED\n");
+	}
 	/* Never mount block partitions, start Android, reboot or write flash.
 	 * Remain PID 1. A physical device needs a separate recovery plan.
 	 */

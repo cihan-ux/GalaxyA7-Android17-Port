@@ -24,8 +24,8 @@ No flashable artifact or approval to flash exists.
    if devtmpfs, proc and sysfs mounts succeed, A7_FIRST_USERSPACE_READY.
    It mounts no block device and never starts Android. It stays alive.
    The CI cross-compiles the executable, verifies static ARM64 ELF,
-   runs a QEMU user-mode smoke test (not a kernel boot), and produces a
-   reproducible CPIO. No usable boot image is made in this step.
+   runs a QEMU user-mode smoke test and a generic ARM64 virtual kernel
+   boot with reproducible CPIO. No usable phone boot image is made.
 4. Establish an observable and reversible first test: trusted recovery,
    stock boot restore path, backup and a proven console or persistent
    log transport. Kernel entry, first userspace and Android startup
@@ -53,3 +53,49 @@ kernel may differ from stock boot in its FDT and allocation decisions;
 record its identity with uname -r. Failure to read is not evidence of
 missing RAM. Do not wipe, flash, mount storage RW or install root for
 this step.
+
+## Exynos source integration gate
+
+The Rev05 memory lab has compiled successfully (CI run 48971831840).
+Three banks total 4053 MiB, ten fixed regions total 214437888 bytes.
+Dynamic/bootloader reservations are still unresolved.
+
+The separate [RAM-only integration workflow](../.github/workflows/a7-ram-kernel-integration.yml)
+builds the **same pinned Exynos7885 source** (Linux 6.15-rc1,
+c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c), verifies the resolved
+configuration and core driver objects, and compiles the Rev05 DTB.
+It attempts a virtual boot using QEMU's own GICv2/PL011 DTB, four
+Cortex-A53 CPUs and an external RAM-only CPIO. PID 1 reports the number
+of online CPUs and tests monotonic time across a 100 ms sleep. The
+A7 DTB is **not** passed to QEMU; Exynos silicon, bootloader and
+console are not emulated. The build preserves only evidence.
+
+### Core-source comparison (not hardware validation)
+
+Compared pinned modern SoC DTS with legacy source
+[6020dfa8](https://github.com/exynos7885-dev/kernel_samsung_exynos7885/blob/6020dfa8315134187f07ca903c9d2ed7ee0256f5/arch/arm64/boot/dts/exynos/exynos7885.dtsi):
+
+- Six Cortex-A53 and two Cortex-A73 MPIDRs agree. PSCI method is SMC;
+  CPU suspend/off/on function IDs match (0xc4000001, 0x84000002,
+  0xc4000003).
+- GIC register bases match (0x12301000, 0x12302000, 0x12304000,
+  0x12306000). CPU interface size differs: legacy 0x1000 versus
+  modern 0x2000. Do not infer actual mapped hardware behavior.
+- Timer PPI indices 13/14/11/10 match. Legacy flags 0xff01 describe
+  a rising edge; modern flags select level low, matching the modern
+  arm_arch_timer driver's supported level triggers. The legacy DTS
+  explicitly sets 26 MHz, whereas the modern timer reads CNTFRQ.
+  The modern binding discourages overriding clock-frequency except
+  for broken firmware. Read actual counter-rate evidence before
+  changing these declarations.
+- Legacy UART2 logging at 0x13820000 is described; board bootargs use
+  console=ram. The modern UART has an exynos5433 fallback supported by
+  samsung_tty for normal serial, but no matching earlycon declaration
+  for the DTS compatible strings in the pinned driver. No established
+  physical logging interface or safe persistent RAM console exists.
+  Do not copy the legacy bootargs, force a generic UART earlycon, or
+  select a guessed ramoops address.
+
+No display, storage, network or USB is enabled in the RAM-only
+configuration; this is a laboratory configuration independent of
+the Android configuration and does not replace it.

@@ -111,16 +111,37 @@ def check(dtb):
     if "chosen" in root_children:
         require(not ({"bootargs", "stdout-path", "linux,initrd-start", "linux,initrd-end"}
                      & properties(dtb, "/chosen")), "unexpected boot configuration")
-    # Verify inherited core declarations, not real silicon behavior.
+    # Verify exact inherited core declarations from the pinned modern source,
+    # not that the firmware or real silicon actually works.
+    def cells(path, name):
+        return tuple(int(c, 16) for c in prop(dtb, path, name, "x").split())
+
+    mpidrs = (0x100, 0x101, 0x102, 0x103, 0x200, 0x201, 0, 1)
+    cpu_types = dict(zip(mpidrs, ["arm,cortex-a53"] * 6 + ["arm,cortex-a73"] * 2))
     cpus = {n for n in children(dtb, "/cpus") if n.startswith("cpu@")}
-    require(len(cpus) == 8, "expected eight CPU declarations")
-    for cpu in cpus:
-        require(prop(dtb, "/cpus/" + cpu, "enable-method") == "psci",
-                f"CPU lacks PSCI: {cpu}")
+    require(cpus == {f"cpu@{m:x}" for m in mpidrs}, "CPU node set mismatch")
+    for mpidr, cpu_type in cpu_types.items():
+        path = f"/cpus/cpu@{mpidr:x}"
+        require(cells(path, "reg") == (mpidr,), f"CPU MPIDR mismatch: {path}")
+        require(prop(dtb, path, "compatible") == cpu_type, f"CPU type mismatch: {path}")
+        require(prop(dtb, path, "enable-method") == "psci", f"CPU lacks PSCI: {path}")
+    require(prop(dtb, "/psci", "compatible") == "arm,psci", "PSCI binding mismatch")
     require(prop(dtb, "/psci", "method") == "smc", "PSCI method mismatch")
+    for name, function_id in (("cpu_suspend", 0xc4000001), ("cpu_off", 0x84000002),
+                              ("cpu_on", 0xc4000003)):
+        require(cells("/psci", name) == (function_id,), f"PSCI function mismatch: {name}")
     require(prop(dtb, "/timer", "compatible") == "arm,armv8-timer", "timer mismatch")
-    require(prop(dtb, soc + "/interrupt-controller@12301000", "compatible") == "arm,gic-400",
-            "GIC mismatch")
+    require(cells("/timer", "interrupts") ==
+            (1, 13, 0xff08, 1, 14, 0xff08, 1, 11, 0xff08, 1, 10, 0xff08),
+            "timer PPI/trigger mismatch")
+    require("clock-frequency" not in properties(dtb, "/timer"),
+            "unverified generic timer frequency override")
+    gic = soc + "/interrupt-controller@12301000"
+    require(prop(dtb, gic, "compatible") == "arm,gic-400", "GIC mismatch")
+    require(cells(gic, "reg") == (0x12301000, 0x1000, 0x12302000, 0x2000,
+                                  0x12304000, 0x2000, 0x12306000, 0x2000),
+            "GIC register geometry mismatch")
+    require(cells(gic, "interrupts") == (1, 9, 0xff04), "GIC maintenance IRQ mismatch")
     require(prop(dtb, "/fixed-rate-clocks/osc-clock", "clock-frequency", "u") ==
             "26000000", "oscillator mismatch")
     print(f"REV05_MEMORY_LAB_OK: {sum(n for _, n in actual_ram.values()) // (1024**2)} MiB RAM; "
