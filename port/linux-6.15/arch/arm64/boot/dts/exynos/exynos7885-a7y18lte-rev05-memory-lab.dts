@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * SM-A750F rev05 live RAM geometry experiment; NOT BOOTABLE / NOT FLASHABLE.
+ * Source: docs/a7-live-rev05-evidence.md (sanitized user report).
+ * Older rev03 lab covers historical hardware revisions 3..255.
+ * This distinct lab is deliberately specific to observed revision 5.
+ * Dynamic allocations, live FDT header reservations and bootloader
+ * fixups are not established. no-map below is a conservative lab
+ * choice, not a claim that the stock flags were identical.
+ */
+#include "exynos7885-a7y18lte-rev03-lab.dts"
+
+/ {
+	model = "Samsung Galaxy A7 (2018) SM-A750F rev05 (memory research-only)";
+	model_info-hw_rev = <5>;
+	model_info-hw_rev_end = <5>;
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x3d500000>;
+	};
+
+	memory@c0000000 {
+		device_type = "memory";
+		reg = <0x0 0xc0000000 0x40000000>;
+	};
+
+	memory@880000000 {
+		device_type = "memory";
+		reg = <0x8 0x80000000 0x80000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		sec-debug@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		dram-test@80002000 {
+			reg = <0x0 0x80002000 0x200000>;
+			no-map;
+		};
+
+		tima@b8000000 {
+			reg = <0x0 0xb8000000 0x200000>;
+			no-map;
+		};
+
+		seclog@c0000000 {
+			reg = <0x0 0xc0000000 0x80000>;
+			no-map;
+		};
+
+		wifibt@e9000000 {
+			reg = <0x0 0xe9000000 0x400000>;
+			no-map;
+		};
+
+		abox@e9400000 {
+			reg = <0x0 0xe9400000 0x400000>;
+			no-map;
+		};
+
+		framebuffer@ec000000 {
+			reg = <0x0 0xec000000 0x1400000>;
+			no-map;
+		};
+
+		modem@f5400000 {
+			reg = <0x0 0xf5400000 0x8800000>;
+			no-map;
+		};
+
+		cp-logging@fdc00000 {
+			reg = <0x0 0xfdc00000 0x2000000>;
+			no-map;
+		};
+
+		gnss@ffc00000 {
+			reg = <0x0 0xffc00000 0x400000>;
+			no-map;
+		};
+	};
+};

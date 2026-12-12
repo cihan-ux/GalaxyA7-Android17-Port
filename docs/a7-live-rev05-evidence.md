@@ -14,3 +14,11 @@ Fixed reservations (base, size): abox e9400000/400000; cp logging fdc00000/20000
 
 ## Storage
 mmc0 = 13500000.dwmmc0, mmc1 = 13550000.dwmmc2. Regulator summary associates vmmc/vqmmc with dwmmc2, not internal eMMC. Keep eMMC disabled until power and clock review. Android version remains undecided.
+
+## Separate Rev05 memory lab (not a boot candidate)
+
+The new [Rev05 memory lab DTS](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dts) retains the rev03 family peripheral restrictions, specializes the lab identity to revision 5, and encodes all three nonzero observed banks using the SoC's two address cells and one size cell. The mapped capacity is 4053 MiB before reservations; this is not Linux MemTotal. Ten fixed reservations are copied from the sanitized live evidence and conservatively marked no-map (not a claim about the exact original flags). No dynamic reservation or live FDT header reservation has been inferred.
+
+[CI](../.github/workflows/a7-rev05-memory-lab.yml) builds the DTB against the pinned Linux 6.15-rc1 Exynos source and checks exact addresses/sizes, containment, non-overlap, disabled peripherals and inherited core declarations. It also rejects deliberately corrupted DTB copies. The earlier three revision lab DTBs remain unchanged. The workflow publishes validation evidence only, not a flashable file.
+
+Outstanding before physical boot: exact live reservation flags and dynamic/header reservations, bootloader fixups/load addresses, PSCI/clock/GIC/timer behavior, observable console or persistent log transport, and a tested restore procedure. Generic QEMU Linux 6.15 successfully reached RAM-only PID 1, but that does not demonstrate Exynos7885 boot.

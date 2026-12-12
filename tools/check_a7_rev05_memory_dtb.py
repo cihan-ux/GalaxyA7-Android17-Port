@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Validate compiled A7 Rev05 memory lab DTB; never a boot authorization."""
+import argparse
+import subprocess
+import sys
+
+RAM = {
+    "memory@80000000": (0x80000000, 0x3d500000),
+    "memory@c0000000": (0xc0000000, 0x40000000),
+    "memory@880000000": (0x880000000, 0x80000000),
+}
+FIXED = {
+    "sec-debug@80000000": (0x80000000, 0x1000),
+    "dram-test@80002000": (0x80002000, 0x200000),
+    "tima@b8000000": (0xb8000000, 0x200000),
+    "seclog@c0000000": (0xc0000000, 0x80000),
+    "wifibt@e9000000": (0xe9000000, 0x400000),
+    "abox@e9400000": (0xe9400000, 0x400000),
+    "framebuffer@ec000000": (0xec000000, 0x1400000),
+    "modem@f5400000": (0xf5400000, 0x8800000),
+    "cp-logging@fdc00000": (0xfdc00000, 0x2000000),
+    "gnss@ffc00000": (0xffc00000, 0x400000),
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def fdt(dtb, *args):
+    return subprocess.check_output(["fdtget", *args[:1], dtb, *args[1:]],
+                                   text=True, stderr=subprocess.PIPE).strip()
+
+
+def prop(dtb, node, name, kind="s"):
+    return subprocess.check_output(["fdtget", "-t", kind, dtb, node, name],
+                                   text=True, stderr=subprocess.PIPE).strip()
+
+
+def properties(dtb, node):
+    return set(fdt(dtb, "-p", node).splitlines())
+
+
+def children(dtb, node):
+    return set(fdt(dtb, "-l", node).splitlines())
+
+
+def reg(dtb, node):
+    cells = [int(cell, 16) for cell in prop(dtb, node, "reg", "x").split()]
+    require(len(cells) == 3, f"{node}: expected 2 address cells and 1 size cell")
+    return (cells[0] << 32 | cells[1], cells[2])
+
+
+def nonoverlapping(ranges, label):
+    ordered = sorted(ranges)
+    require(all(size > 0 for _, size in ordered), f"{label}: zero-sized range")
+    for (base, size), (next_base, _) in zip(ordered, ordered[1:]):
+        require(base + size <= next_base, f"{label}: overlapping ranges")
+
+
+def check(dtb):
+    require(prop(dtb, "/", "compatible") == "samsung,a7y18lte samsung,exynos7885",
+            "not A7/Exynos7885")
+    require(prop(dtb, "/", "model") ==
+            "Samsung Galaxy A7 (2018) SM-A750F rev05 (memory research-only)",
+            "wrong model")
+    for prop_name, value in (("model_info-chip", "7885"),
+                             ("model_info-hw_rev", "5"),
+                             ("model_info-hw_rev_end", "5")):
+        require(prop(dtb, "/", prop_name, "u") == value, f"wrong {prop_name}")
+    for path in ("/", "/reserved-memory"):
+        require(prop(dtb, path, "#address-cells", "u") == "2", "address cell mismatch")
+        require(prop(dtb, path, "#size-cells", "u") == "1", "size cell mismatch")
+    require("ranges" in properties(dtb, "/reserved-memory") and
+            prop(dtb, "/reserved-memory", "ranges", "x") == "",
+            "reserved-memory must use identity translation")
+    root_children = children(dtb, "/")
+    memory_nodes = {n for n in root_children if n == "memory" or n.startswith("memory@")}
+    require(memory_nodes == set(RAM), "unexpected memory node set")
+    actual_ram = {}
+    for node, expected in RAM.items():
+        path = "/" + node
+        require(prop(dtb, path, "device_type") == "memory", f"wrong type: {path}")
+        actual_ram[node] = reg(dtb, path)
+        require(actual_ram[node] == expected, f"RAM mismatch: {path}")
+    require(children(dtb, "/reserved-memory") == set(FIXED),
+            "fixed reservation set mismatch")
+    actual_fixed = {}
+    for node, expected in FIXED.items():
+        path = "/reserved-memory/" + node
+        actual_fixed[node] = reg(dtb, path)
+        require(actual_fixed[node] == expected, f"reservation mismatch: {path}")
+        require("no-map" in properties(dtb, path), f"missing no-map: {path}")
+        require(not ({"reusable", "size", "alignment", "alloc-ranges"} & properties(dtb, path)),
+                f"unreviewed dynamic/reusable property: {path}")
+        base, size = actual_fixed[node]
+        require(any(start <= base and base + size <= start + length
+                    for start, length in actual_ram.values()), f"outside RAM: {path}")
+    nonoverlapping(actual_ram.values(), "RAM")
+    nonoverlapping(actual_fixed.values(), "reserved-memory")
+    # No newly enabled peripherals or invented console.
+    soc = "/soc@0"
+    for node in children(dtb, soc):
+        if node.startswith(("mmc@", "serial@", "i2c@")):
+            require(prop(dtb, soc + "/" + node, "status") == "disabled",
+                    f"unexpected active peripheral: {node}")
+    for path in ("/mailbox@11c40000", "/acpm-sram@2052000",
+                 "/soc@0/i2c@13870000/touchscreen@50"):
+        require(prop(dtb, path, "status") == "disabled", f"unexpected active {path}")
+    if "chosen" in root_children:
+        require(not ({"bootargs", "stdout-path", "linux,initrd-start", "linux,initrd-end"}
+                     & properties(dtb, "/chosen")), "unexpected boot configuration")
+    # Verify inherited core declarations, not real silicon behavior.
+    cpus = {n for n in children(dtb, "/cpus") if n.startswith("cpu@")}
+    require(len(cpus) == 8, "expected eight CPU declarations")
+    for cpu in cpus:
+        require(prop(dtb, "/cpus/" + cpu, "enable-method") == "psci",
+                f"CPU lacks PSCI: {cpu}")
+    require(prop(dtb, "/psci", "method") == "smc", "PSCI method mismatch")
+    require(prop(dtb, "/timer", "compatible") == "arm,armv8-timer", "timer mismatch")
+    require(prop(dtb, soc + "/interrupt-controller@12301000", "compatible") == "arm,gic-400",
+            "GIC mismatch")
+    require(prop(dtb, "/fixed-rate-clocks/osc-clock", "clock-frequency", "u") ==
+            "26000000", "oscillator mismatch")
+    print(f"REV05_MEMORY_LAB_OK: {sum(n for _, n in actual_ram.values()) // (1024**2)} MiB RAM; "
+          f"{len(actual_fixed)} fixed reservations ({sum(n for _, n in actual_fixed.values())} bytes)")
+    print("Compiled declarations only. Dynamic/header reservations and physical boot unresolved.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dtb")
+    try:
+        check(parser.parse_args().dtb)
+    except (ValueError, subprocess.CalledProcessError, OSError) as error:
+        print(f"REV05_MEMORY_LAB_REJECTED: {error}", file=sys.stderr)
+        sys.exit(1)
