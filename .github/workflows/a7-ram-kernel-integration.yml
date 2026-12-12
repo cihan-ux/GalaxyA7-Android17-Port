@@ -1,0 +1,129 @@
+name: Exynos7885 RAM-only integrated kernel and Rev05 DTB (NOT FLASHABLE)
+'on':
+  pull_request:
+    paths:
+      - '.github/workflows/a7-ram-kernel-integration.yml'
+      - 'port/linux-6.15/first-boot/**'
+      - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
+      - 'tools/check_a7_ram_kernel_config.py'
+      - 'tools/check_a7_rev05_memory_dtb.py'
+      - 'config/a7-live-rev05-memory-reference.json'
+      - 'config/a7-stock-boot-memory-reference.json'
+      - 'tools/check_a7_boot_contract.py'
+      - 'tests/test_a7_boot_contract.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrated-ram-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install ARM64 build and QEMU tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld llvm gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu flex bison bc libssl-dev libelf-dev device-tree-compiler qemu-system-arm qemu-user cpio
+      - name: Fetch pinned Exynos7885 Linux 6.15-rc1
+        run: |
+          set -euo pipefail
+          git init kernel
+          git -C kernel remote add origin https://github.com/Mollomm1/linux-exynos7885.git
+          git -C kernel -c protocol.version=2 fetch --depth 1 --filter=blob:none origin c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+          git -C kernel checkout --detach FETCH_HEAD
+          test "$(git -C kernel rev-parse HEAD)" = c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c
+          grep -qx 'VERSION = 6' kernel/Makefile
+          grep -qx 'PATCHLEVEL = 15' kernel/Makefile
+          grep -qx 'EXTRAVERSION = -rc1' kernel/Makefile
+      - name: Build and check minimal resolved RAM-only configuration
+        run: |
+          set -euo pipefail
+          mkdir -p evidence ram-payload
+          cp port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts* kernel/arch/arm64/boot/dts/exynos/
+          KCONFIG_ALLCONFIG="$GITHUB_WORKSPACE/port/linux-6.15/first-boot/ram-kernel.config" make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 alldefconfig
+          python3 tools/check_a7_ram_kernel_config.py out/.config | tee evidence/config-gate.txt
+          cp out/.config evidence/resolved.config
+          cp out/.config bad.config
+          kernel/scripts/config --file bad.config -e MMC
+          if python3 tools/check_a7_ram_kernel_config.py bad.config; then
+            echo 'Unsafe test configuration accepted' >&2; exit 1
+          fi
+      - name: Build static PID 1 and deterministic external CPIO
+        run: |
+          set -euo pipefail
+          aarch64-linux-gnu-gcc -static -Os -Wall -Wextra -Werror port/linux-6.15/first-boot/init.c -o ram-payload/init-aarch64
+          aarch64-linux-gnu-strip ram-payload/init-aarch64
+          readelf -h ram-payload/init-aarch64 | grep 'Machine:.*AArch64'
+          ! readelf -l ram-payload/init-aarch64 | grep -q INTERP
+          test "$(qemu-aarch64 ram-payload/init-aarch64 --self-test)" = A7_FIRST_USERSPACE_SELFTEST
+          if qemu-aarch64 ram-payload/init-aarch64; then
+            echo 'Non-PID1 unexpectedly accepted'; exit 1
+          fi
+          cc -O2 kernel/usr/gen_init_cpio.c -o ram-payload/gen_init_cpio
+          cp port/linux-6.15/first-boot/initramfs.list ram-payload/
+          (
+            cd ram-payload
+            ./gen_init_cpio -t 0 initramfs.list > initramfs.cpio
+            ./gen_init_cpio -t 0 initramfs.list > repeat.cpio
+            cmp initramfs.cpio repeat.cpio
+            gzip -n -9 -c initramfs.cpio > initramfs.cpio.gz
+            cpio -it < initramfs.cpio | sort > archive-list.txt
+            printf '%s\n' dev dev/console dev/null init proc sys | sort > expected.txt
+            diff -u expected.txt archive-list.txt
+          )
+      - name: Compile actual Exynos kernel Image and Rev05 lab DTB
+        run: |
+          set -euo pipefail
+          make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j"$(nproc)" Image exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb 2>&1 | tee evidence/build.log
+      - name: Check compiled core driver objects, ARM64 Image and Rev05 DTB
+        run: |
+          set -euo pipefail
+          test -s out/arch/arm64/boot/Image
+          test -s out/vmlinux
+          for obj in drivers/clk/samsung/clk-exynos7885.o drivers/pinctrl/samsung/pinctrl-exynos-arm64.o drivers/irqchip/irq-gic.o drivers/clocksource/arm_arch_timer.o drivers/firmware/psci/psci.o drivers/tty/serial/samsung_tty.o drivers/tty/serial/amba-pl011.o; do
+            test -s "out/$obj"
+            readelf -h "out/$obj" | grep -q 'AArch64'
+            sha256sum "out/$obj" >> evidence/core-objects-sha256.txt
+          done
+          python3 -c 'from pathlib import Path; p=Path("out/arch/arm64/boot/Image"); assert p.read_bytes()[56:60] == b"ARM\x64"'
+          dtb=out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb
+          python3 tools/check_a7_rev05_memory_dtb.py "$dtb" | tee evidence/rev05-validation.txt
+          cp "$dtb" bad-timer.dtb
+          fdtput -t x bad-timer.dtb /timer interrupts 1 d ff01 1 e ff01 1 b ff01 1 a ff01
+          if python3 tools/check_a7_rev05_memory_dtb.py bad-timer.dtb; then
+            echo 'Invalid timer trigger accepted' >&2; exit 1
+          fi
+          sha256sum out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/inputs-sha256.txt
+          stat -c '%n %s bytes' out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/sizes.txt
+      - name: Validate offline ARM64 boot contract without generating boot image
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_a7_boot_contract.py -v
+          python3 tools/check_a7_boot_contract.py candidate --image out/arch/arm64/boot/Image --dtb out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb --initramfs ram-payload/initramfs.cpio.gz | tee evidence/boot-contract.json
+      - name: Boot the same Exynos-enabled Image on virtual GICv2 and four Cortex-A53 CPUs
+        run: |
+          set -euo pipefail
+          rc=0
+          timeout 90s qemu-system-aarch64 -nic none -machine virt,gic-version=2 -cpu cortex-a53 -m 1024 -smp 4 -nographic -no-reboot -kernel out/arch/arm64/boot/Image -initrd ram-payload/initramfs.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > evidence/qemu-boot.log 2>&1 || rc=$?
+          cat evidence/qemu-boot.log
+          test "$rc" -eq 124
+          grep -q 'Linux version 6.15.0-rc1' evidence/qemu-boot.log
+          grep -q A7_FIRST_USERSPACE_ENTERED evidence/qemu-boot.log
+          grep -q A7_FIRST_USERSPACE_READY evidence/qemu-boot.log
+          grep -q 'A7_FIRST_USERSPACE_CPUS=4' evidence/qemu-boot.log
+          grep -q A7_FIRST_USERSPACE_TIMER_OK evidence/qemu-boot.log
+          ! grep -Eq 'A7_FIRST_USERSPACE_.*FAILED|Kernel panic' evidence/qemu-boot.log
+          echo 'EXYNOS_SOURCE_VIRTUAL_BOOT_OK' | tee evidence/virtual-gate.txt
+      - name: Preserve research evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a7-exynos-ram-kernel-integration-evidence-NOT-FLASHABLE
+          path: evidence/
+          if-no-files-found: ignore
+      - name: State hardware limits
+        if: always()
+        run: |
+          echo 'QEMU uses its generated virt DTB and PL011 console, not the separately validated A7 DTB. Exynos-specific drivers are compiled but not exercised on real hardware. No phone boot, flashable package, Android, or proof of safe live reservations.' >> "$GITHUB_STEP_SUMMARY"

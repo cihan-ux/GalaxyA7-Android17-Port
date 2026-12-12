@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+
+soong_namespace {
+}
+
+python_binary_host {
+    name: "a7_samsung_boot_pack",
+    main: "pack_samsung_boot.py",
+    srcs: ["pack_samsung_boot.py"],
+}

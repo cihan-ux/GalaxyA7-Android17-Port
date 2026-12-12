@@ -1,0 +1,17 @@
+diff --git a/base.mk b/base.mk
+--- a/base.mk
++++ b/base.mk
+@@ -35,3 +35,3 @@
+     ro.build.version.security_patch=$(PLATFORM_SECURITY_PATCH) \
+-    ro.adb.secure=0 \
++    ro.adb.secure=1 \
+     ro.logd.auditd=true \
+@@ -139,5 +139,5 @@
+     device/phh/treble/files/rosemary-excluded-input-devices.xml:system/phh/rosemary-excluded-input-devices.xml
+-
+-SELINUX_IGNORE_NEVERALLOWS := true
+-
++
++SELINUX_IGNORE_NEVERALLOWS := false
++
+ # Universal NoCutoutOverlay

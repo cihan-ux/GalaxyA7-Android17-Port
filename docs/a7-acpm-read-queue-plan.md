@@ -153,3 +153,21 @@ therefore plan a doorbell for another channel. A negative C test with
 descriptor ID 3 and a Python mutation regression now reject this case
 without changing the output. This is source-level validation only and
 does not establish a real firmware channel binding.
+
+### Single-observation response and dequeue proposal
+
+The prior lifecycle discarded the reply match's dequeue decision. A future
+caller would have to scan again or reconstruct it, creating a potential
+mismatch between the read result and the proposed queue advance. The new
+a7_acpm_advance_read_with_decision API uses the same internal matcher and
+returns its proposal with the lifecycle update. The old public API remains
+compatible. On a valid pending or expired observation the flag is zero and
+the proposal is untouched; a matched success or firmware error sets the
+flag, but an error never exposes register data. Invalid and already-terminal
+calls leave both outputs unchanged. This is a single synthetic observation,
+not a lock or an atomic firmware transaction. Native tests cover wrapped
+queue, duplicate, invalid output pointer, terminal replay, firmware error
+and timeout at the exact boundary. Standard Python unittest discovery now
+also compiles and runs the actual native planner test, instead of relying
+only on the specialized branch workflow. No SRAM/IRQ operation or PMIC
+driver is enabled.

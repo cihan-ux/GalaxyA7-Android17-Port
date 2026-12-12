@@ -125,6 +125,23 @@ int a7_acpm_advance_read_lifecycle(
 	unsigned int observed_ms);
 
 /*
+ * Return the dequeue proposal from the SAME synthetic ring match that
+ * advances the lifecycle, not a second scan. Output objects must be
+ * distinct and caller-owned; external serialization is required.
+ * On return 0, has_decision is 1 for a matched reply (including firmware
+ * error), otherwise 0 for pending/expired; in the latter case decision
+ * remains untouched. On error or already-done both outputs are untouched.
+ * This does not consume a queue entry or acknowledge any interrupt.
+ */
+int a7_acpm_advance_read_with_decision(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision);
+
+/*
  * Synthetic 1..63 sequence allocator, skipping timed-out IDs.
  * Returns 0 and next sequence, -1 when invalid, pending or exhausted.
  * It never clears quarantine and never modifies the request or firmware.
@@ -152,5 +169,118 @@ int a7_acpm_prepare_begin_s2mpu08_read(
 	struct a7_acpm_read_lifecycle *lifecycle,
 	struct a7_acpm_read_plan *out_plan,
 	unsigned int *out_sequence);
+
+/*
+ * Serialized single-owner transaction MODEL. Caller must hold its own lock
+ * and supply observations from ordinary RAM. No live transport or reset.
+ * Initialize to zero only for a fresh, independently established session.
+ * A fault is sticky: no retry or reset API until firmware recovery is proven.
+ */
+#define A7_ACPM_OWNER_IDLE       0U
+#define A7_ACPM_OWNER_PREPARED   1U
+#define A7_ACPM_OWNER_WAITING    2U
+#define A7_ACPM_OWNER_REPLY      3U
+#define A7_ACPM_OWNER_FAULT      4U
+
+struct a7_acpm_read_owner {
+	unsigned int phase;
+	unsigned int generation;
+	unsigned int depth;
+	unsigned int initial_rx_rear;
+	unsigned int initial_tx_front;
+	struct a7_legacy_framework_prefix prepared_framework;
+	struct a7_legacy_ipc_channel prepared_channel;
+	struct a7_acpm_read_lifecycle life;
+	struct a7_acpm_read_plan plan;
+	struct a7_acpm_reply_decision reply;
+	struct s2mpu08_a7_acpm_frame accepted_frame;
+};
+
+int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int type, unsigned int reg, unsigned int tx_front,
+	unsigned int tx_rear, unsigned int rx_front, unsigned int rx_rear,
+	unsigned int now, unsigned int timeout);
+
+/* A failed/ambiguous publication faults the session; no automatic retry. */
+int a7_acpm_owner_dispatched(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed);
+
+/* Accept only a single reply on an exclusively owned, initially empty ring. */
+int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct s2mpu08_a7_acpm_frame *ring,
+	unsigned int count, unsigned int rear, unsigned int front, unsigned int now);
+
+/*
+ * Publish a result only after caller confirms dequeue AND empty TX/RX
+ * observations. The confirmation is a synthetic input, not hardware proof.
+ * A failed confirmation faults the session without publishing output.
+ */
+int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	struct a7_acpm_reply_decision *out);
+
+/*
+ * Ordered publication rehearsal, with a caller-owned ordinary-RAM sink.
+ * Never supply an MMIO sink. ORDER events mark required future barriers;
+ * they are not actual CPU/device memory barriers. The caller serializes
+ * the session and supplies fresh stable descriptor/index observations.
+ * Nonzero sink return means ambiguous publication: latch a fault, never
+ * retry or roll back. Zero means the mock accepted the event, not firmware
+ * acknowledgement. No output is produced for invalid/stale generations.
+ */
+enum a7_acpm_tx_event {
+	A7_ACPM_TX_WORD,
+	A7_ACPM_TX_ORDER_PAYLOAD,
+	A7_ACPM_TX_FRONT,
+	A7_ACPM_TX_ORDER_FRONT,
+	A7_ACPM_TX_DOORBELL
+};
+
+typedef int (*a7_acpm_tx_sink)(void *context, enum a7_acpm_tx_event event,
+	unsigned int offset, unsigned int value);
+
+int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	a7_acpm_tx_sink sink, void *context);
+
+/* Read-only snapshots of mock transport state; no physical registers. */
+struct a7_acpm_ack_sample {
+	unsigned int tx_front, tx_rear, rx_front, rx_rear;
+	unsigned int status;
+	struct s2mpu08_a7_acpm_frame frame;
+};
+enum a7_acpm_ack_event {
+	A7_ACPM_ACK_ORDER_READ,
+	A7_ACPM_ACK_REAR,
+	A7_ACPM_ACK_ORDER_REAR,
+	A7_ACPM_ACK_CLEAR,
+	A7_ACPM_ACK_REASSERT,
+	A7_ACPM_ACK_ORDER_IRQ
+};
+typedef int (*a7_acpm_ack_sink)(void *context, enum a7_acpm_ack_event event,
+	unsigned int offset, unsigned int value);
+typedef int (*a7_acpm_ack_reader)(void *context, struct a7_acpm_ack_sample *out);
+
+/*
+ * Rehearse single-reply dequeue and interrupt acknowledgement in ordinary
+ * RAM. Samples must be fresh and geometry unchanged from prepare; caller
+ * owns serialization and must not supply a hardware backend. ORDER events
+ * are requirements markers, not memory barriers. A reply arriving during
+ * clear is reasserted in the model and faults this single-owner session.
+ * Failed/ambiguous events never publish the result or allow automatic retry.
+ */
+int a7_acpm_owner_ack_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	a7_acpm_ack_reader sample, a7_acpm_ack_sink sink, void *context,
+	struct a7_acpm_reply_decision *out);
 
 #endif

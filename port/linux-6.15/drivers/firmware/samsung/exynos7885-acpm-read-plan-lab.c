@@ -230,12 +230,13 @@ int a7_acpm_begin_read_lifecycle(
 	return 0;
 }
 
-int a7_acpm_advance_read_lifecycle(
+static int a7_acpm_advance_read_internal(
 	struct a7_acpm_read_lifecycle *lifecycle,
 	const struct a7_acpm_read_plan *request,
 	const struct s2mpu08_a7_acpm_frame *reply_ring,
 	unsigned int ring_count, unsigned int rear, unsigned int front,
-	unsigned int observed_ms)
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision)
 {
 	struct a7_acpm_reply_decision matched;
 	unsigned int elapsed, since_last;
@@ -277,6 +278,8 @@ int a7_acpm_advance_read_lifecycle(
 		else
 			lifecycle->quarantined_sequence_high |=
 				1U << (lifecycle->sequence - 32U);
+		if (has_decision)
+			*has_decision = 0;
 		return 0;
 	}
 
@@ -284,6 +287,8 @@ int a7_acpm_advance_read_lifecycle(
 		request, reply_ring, ring_count, rear, front, &matched);
 	if (result == A7_ACPM_REPLY_NOT_FOUND) {
 		lifecycle->last_observed_ms = observed_ms;
+		if (has_decision)
+			*has_decision = 0;
 		return 0;
 	}
 	if (result != 0)
@@ -295,7 +300,36 @@ int a7_acpm_advance_read_lifecycle(
 		0 : matched.response_value;
 	lifecycle->state = matched.firmware_status ?
 		A7_ACPM_WAIT_FIRMWARE_ERR : A7_ACPM_WAIT_SUCCESS;
+	if (decision)
+		*decision = matched;
+	if (has_decision)
+		*has_decision = 1;
 	return 0;
+}
+
+int a7_acpm_advance_read_lifecycle(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms)
+{
+	return a7_acpm_advance_read_internal(lifecycle, request, reply_ring,
+		ring_count, rear, front, observed_ms, 0, 0);
+}
+
+int a7_acpm_advance_read_with_decision(
+	struct a7_acpm_read_lifecycle *lifecycle,
+	const struct a7_acpm_read_plan *request,
+	const struct s2mpu08_a7_acpm_frame *reply_ring,
+	unsigned int ring_count, unsigned int rear, unsigned int front,
+	unsigned int observed_ms, struct a7_acpm_reply_decision *decision,
+	unsigned int *has_decision)
+{
+	if (!decision || !has_decision)
+		return A7_ACPM_READ_PLAN_ERROR;
+	return a7_acpm_advance_read_internal(lifecycle, request, reply_ring,
+		ring_count, rear, front, observed_ms, decision, has_decision);
 }
 
 /*
@@ -378,4 +412,246 @@ int a7_acpm_prepare_begin_s2mpu08_read(
 	*out_plan = planned;
 	*out_sequence = seq;
 	return 0;
+}
+
+/* Higher-level serialized ownership model; all I/O remains external. */
+int a7_acpm_owner_prepare(struct a7_acpm_read_owner *owner,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int type, unsigned int reg, unsigned int tx_front,
+	unsigned int tx_rear, unsigned int rx_front, unsigned int rx_rear,
+	unsigned int now, unsigned int timeout)
+{
+	struct a7_acpm_read_owner next;
+	unsigned int seq;
+
+	if (!owner || !channel || owner->phase != A7_ACPM_OWNER_IDLE ||
+	    owner->generation == ~0U ||
+	    tx_front != tx_rear || rx_front != rx_rear ||
+	    rx_front >= channel->ch.q_len)
+		return A7_ACPM_READ_PLAN_ERROR;
+	next = *owner;
+	if (a7_acpm_prepare_begin_s2mpu08_read(fw, channel, type, reg,
+			next.life.sequence, tx_front, tx_rear, now, timeout,
+			&next.life, &next.plan, &seq))
+		return A7_ACPM_READ_PLAN_ERROR;
+	next.generation++;
+	next.depth = channel->ch.q_len;
+	next.initial_rx_rear = rx_rear;
+	next.initial_tx_front = tx_front;
+	next.prepared_framework = *fw;
+	next.prepared_channel = *channel;
+	next.phase = A7_ACPM_OWNER_PREPARED;
+	*owner = next;
+	return 0;
+}
+
+int a7_acpm_owner_dispatched(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed)
+{
+	if (!owner || owner->phase != A7_ACPM_OWNER_PREPARED ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	owner->phase = confirmed == 1U ? A7_ACPM_OWNER_WAITING : A7_ACPM_OWNER_FAULT;
+	return confirmed == 1U ? 0 : A7_ACPM_READ_PLAN_ERROR;
+}
+
+int a7_acpm_owner_observe(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct s2mpu08_a7_acpm_frame *ring,
+	unsigned int count, unsigned int rear, unsigned int front, unsigned int now)
+{
+	unsigned int has = 0;
+	int ret;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_WAITING ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	if (count != owner->depth || count < 2 || rear >= count || front >= count ||
+	    rear != owner->initial_rx_rear || !ring || (rear != front && (rear + 1U) % count != front))
+		goto fault;
+	ret = a7_acpm_advance_read_with_decision(&owner->life, &owner->plan,
+		ring, count, rear, front, now, &owner->reply, &has);
+	if (ret || owner->life.state == A7_ACPM_WAIT_EXPIRED)
+		goto fault;
+	if (has) {
+		if (owner->reply.matched_index != rear ||
+		    owner->reply.next_rear != front ||
+		    owner->reply.requires_rear_swap)
+			goto fault;
+		owner->accepted_frame = ring[rear];
+		owner->phase = A7_ACPM_OWNER_REPLY;
+	} else if (rear != front) {
+		/* Unexpected identity on an exclusively owned ring. */
+		goto fault;
+	}
+	return 0;
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
+}
+
+int a7_acpm_owner_finish(struct a7_acpm_read_owner *owner,
+	unsigned int generation, unsigned int confirmed,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	struct a7_acpm_reply_decision *out)
+{
+	if (!owner || !out || owner->phase != A7_ACPM_OWNER_REPLY ||
+	    owner->generation != generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+	if (confirmed != 1U || tx_front != tx_rear ||
+	    tx_front != owner->plan.next_front || tx_front >= owner->depth ||
+	    rx_front != rx_rear || rx_front != owner->reply.next_rear ||
+	    rx_front >= owner->depth) {
+		owner->phase = A7_ACPM_OWNER_FAULT;
+		return A7_ACPM_READ_PLAN_ERROR;
+	}
+	*out = owner->reply;
+	owner->phase = A7_ACPM_OWNER_IDLE;
+	return 0;
+}
+
+/* All compared firmware/plan structures consist solely of 32-bit words. */
+_Static_assert(sizeof(struct a7_legacy_framework_prefix) == 28, "prefix ABI");
+_Static_assert(sizeof(struct a7_legacy_ipc_channel) == 72, "channel ABI");
+_Static_assert(sizeof(struct a7_acpm_read_plan) == 40, "read plan ABI");
+
+static int a7_acpm_same_object(const void *left, const void *right,
+			      unsigned int bytes)
+{
+	const unsigned char *a = left, *b = right;
+	unsigned int i;
+
+	for (i = 0; i < bytes; i++)
+		if (a[i] != b[i])
+			return 0;
+	return 1;
+}
+
+/*
+ * The historical TX path copies the payload, advances front, then rings
+ * the doorbell. This rehearsal adds explicit ordering boundaries for a
+ * future backend. It intentionally does not implement that backend.
+ */
+int a7_acpm_owner_publish_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation,
+	const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	unsigned int tx_front, unsigned int tx_rear,
+	unsigned int rx_front, unsigned int rx_rear,
+	a7_acpm_tx_sink sink, void *context)
+{
+	struct a7_acpm_read_plan plan;
+	unsigned int word, i;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_PREPARED ||
+	    generation != owner->generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+
+	if (!fw || !channel || !sink || !context ||
+	    !a7_acpm_same_object(fw, &owner->prepared_framework, sizeof(*fw)) ||
+	    !a7_acpm_same_object(channel, &owner->prepared_channel, sizeof(*channel)) ||
+	    channel->ap_poll != 1U ||
+	    tx_front != owner->initial_tx_front || tx_rear != tx_front ||
+	    rx_rear != owner->initial_rx_rear || rx_front != rx_rear ||
+	    !a7_acpm_valid_lifecycle(&owner->life) ||
+	    owner->life.state != A7_ACPM_WAIT_PENDING ||
+	    owner->life.sequence != owner->plan.sequence ||
+	    owner->life.command_word0 != owner->plan.request.word[0])
+		goto fault;
+
+	word = owner->plan.request.word[0];
+	if (a7_acpm_prepare_s2mpu08_read(fw, channel, A7_ACPM_PMIC_CHANNEL,
+			(word >> 8) & A7_ACPM_TYPE_MASK, word & A7_ACPM_REG_MASK,
+			owner->life.sequence, tx_front, tx_rear, &plan) ||
+	    !a7_acpm_same_object(&plan, &owner->plan, sizeof(plan)))
+		goto fault;
+
+	for (i = 0; i < A7_ACPM_NUM_COMMAND_WORDS; i++)
+		if (sink(context, A7_ACPM_TX_WORD, plan.queue_entry_offset + 4U * i,
+			 plan.request.word[i]))
+			goto fault;
+
+	if (sink(context, A7_ACPM_TX_ORDER_PAYLOAD, 0, 0) ||
+	    sink(context, A7_ACPM_TX_FRONT, channel->ch.rx_front, plan.next_front) ||
+	    sink(context, A7_ACPM_TX_ORDER_FRONT, 0, 0) ||
+	    sink(context, A7_ACPM_TX_DOORBELL, plan.doorbell_offset, plan.doorbell_value))
+		goto fault;
+
+	return a7_acpm_owner_dispatched(owner, generation, 1U);
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
+}
+
+/* Source-backed APM -> AP notification registers, not GS101 offsets. */
+#define A7_ACPM_RX_CLEAR_OFFSET 0x0020U
+#define A7_ACPM_RX_REASSERT_OFFSET 0x001cU
+
+static int a7_ack_tx_idle(const struct a7_acpm_read_owner *owner,
+	const struct a7_acpm_ack_sample *s)
+{
+	return s->tx_front == owner->plan.next_front &&
+	       s->tx_rear == s->tx_front && s->tx_front < owner->depth &&
+	       s->rx_front < owner->depth && s->rx_rear < owner->depth;
+}
+
+int a7_acpm_owner_ack_mock(struct a7_acpm_read_owner *owner,
+	unsigned int generation, const struct a7_legacy_framework_prefix *fw,
+	const struct a7_legacy_ipc_channel *channel,
+	a7_acpm_ack_reader sample, a7_acpm_ack_sink sink, void *context,
+	struct a7_acpm_reply_decision *out)
+{
+	struct a7_acpm_ack_sample s;
+	const unsigned int bit = 1U << A7_ACPM_PMIC_CHANNEL;
+
+	if (!owner || owner->phase != A7_ACPM_OWNER_REPLY ||
+	    generation != owner->generation)
+		return A7_ACPM_READ_PLAN_ERROR;
+
+	if (!fw || !channel || !sample || !sink || !context || !out ||
+	    !a7_acpm_same_object(fw, &owner->prepared_framework, sizeof(*fw)) ||
+	    !a7_acpm_same_object(channel, &owner->prepared_channel, sizeof(*channel)) ||
+	    channel->ap_poll != 1U || owner->depth != channel->ch.q_len ||
+	    owner->depth < 2U || owner->reply.requires_rear_swap ||
+	    !owner->reply.would_clear_irq_if_empty ||
+	    owner->reply.matched_index != owner->initial_rx_rear ||
+	    owner->reply.next_rear != (owner->initial_rx_rear + 1U) % owner->depth)
+		goto fault;
+
+	if (sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->initial_rx_rear ||
+	    s.rx_front != owner->reply.next_rear || !(s.status & bit) ||
+	    !a7_acpm_same_object(&s.frame, &owner->accepted_frame, sizeof(s.frame)))
+		goto fault;
+
+	/* Only consume our validated slot, with no rear swap. */
+	if (sink(context, A7_ACPM_ACK_ORDER_READ, 0, 0) ||
+	    sink(context, A7_ACPM_ACK_REAR, channel->ch.tx_rear, owner->reply.next_rear) ||
+	    sink(context, A7_ACPM_ACK_ORDER_REAR, 0, 0) ||
+	    sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->reply.next_rear || s.rx_front != s.rx_rear ||
+	    !(s.status & bit))
+		goto fault;
+
+	if (sink(context, A7_ACPM_ACK_CLEAR, A7_ACPM_RX_CLEAR_OFFSET, bit) ||
+	    sink(context, A7_ACPM_ACK_ORDER_IRQ, 0, 0) ||
+	    sample(context, &s) || !a7_ack_tx_idle(owner, &s) ||
+	    s.rx_rear != owner->reply.next_rear)
+		goto fault;
+
+	/* Legacy clear/recheck race: preserve notification, then stop. */
+	if (s.rx_front != s.rx_rear) {
+		if (sink(context, A7_ACPM_ACK_REASSERT, A7_ACPM_RX_REASSERT_OFFSET, bit))
+			goto fault;
+		goto fault;
+	}
+	if (s.status & bit)
+		goto fault;
+
+	return a7_acpm_owner_finish(owner, generation, 1U,
+		s.tx_front, s.tx_rear, s.rx_front, s.rx_rear, out);
+fault:
+	owner->phase = A7_ACPM_OWNER_FAULT;
+	return A7_ACPM_READ_PLAN_ERROR;
 }

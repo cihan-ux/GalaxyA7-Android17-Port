@@ -428,8 +428,342 @@ static void test_lifecycle_corruption_and_cross_session_clock(void)
 	puts("PASS: invalid ACPM lifecycle state and cross-session clock regressions rejected");
 }
 
+static void test_single_observation_dequeue_decision(void)
+{
+	struct a7_acpm_read_plan req = {0};
+	struct a7_acpm_read_lifecycle life = {0}, before;
+	struct a7_acpm_reply_decision decision, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+	unsigned int has = 99;
+
+	req.channel_id = 2;
+	req.sequence = 5;
+	req.request.word[0] = (5U << 16) | 0x14fU;
+	req.doorbell_offset = A7_ACPM_DOORBELL_INTGR0_OFFSET;
+	req.doorbell_value = 0x40000U;
+	memset(&decision, 0xa5, sizeof(decision));
+	saved = decision;
+	assert(a7_acpm_begin_read_lifecycle(&req, 100, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 3, 101, &decision, &has) == 0);
+	assert(has == 0 && life.state == A7_ACPM_WAIT_PENDING);
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+
+	/* Wrapped queue: stale slot 3, correct response slot 0. */
+	ring[0].word[0] = req.request.word[0];
+	ring[0].word[1] = 0x71U << A7_ACPM_READ_RESPONSE_VALUE_SHIFT;
+	ring[1] = ring[0];
+	before = life; has = 99;
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 2, 102, &decision, &has) == -1);
+	assert(has == 99 && memcmp(&life, &before, sizeof(life)) == 0);
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 102, 0, &has) == -1);
+	assert(has == 99 && memcmp(&life, &before, sizeof(life)) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 102, &decision, &has) == 0);
+	assert(has == 1 && life.state == A7_ACPM_WAIT_SUCCESS);
+	assert(life.response_value == 0x71 && decision.response_value == 0x71);
+	assert(decision.matched_index == 0 && decision.next_rear == 0);
+	assert(decision.requires_rear_swap == 1 && !decision.would_clear_irq_if_empty);
+
+	saved = decision; has = 99;
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 3, 1, 103, &decision, &has) ==
+		A7_ACPM_WAIT_ALREADY_DONE);
+	assert(has == 99 && memcmp(&decision, &saved, sizeof(decision)) == 0);
+
+	req.sequence = 6;
+	req.request.word[0] = (6U << 16) | 0x14fU;
+	ring[0].word[0] = req.request.word[0];
+	ring[0].word[1] = (3U << 24) | (0x71U << 8);
+	assert(a7_acpm_begin_read_lifecycle(&req, 110, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 0, 1, 111, &decision, &has) == 0);
+	assert(has == 1 && life.state == A7_ACPM_WAIT_FIRMWARE_ERR);
+	assert(decision.firmware_status == 3 && !decision.response_value);
+	assert(!life.response_value && decision.would_clear_irq_if_empty);
+
+	req.sequence = 7;
+	req.request.word[0] = (7U << 16) | 0x14fU;
+	ring[0].word[0] = req.request.word[0];
+	saved = decision;
+	assert(a7_acpm_begin_read_lifecycle(&req, 120, 20, &life) == 0);
+	assert(a7_acpm_advance_read_with_decision(
+		&life, &req, ring, 4, 0, 1, 140, &decision, &has) == 0);
+	assert(has == 0 && life.state == A7_ACPM_WAIT_EXPIRED);
+	assert(life.quarantined_sequence_low & (1U << 7));
+	assert(memcmp(&decision, &saved, sizeof(decision)) == 0);
+	puts("PASS: one observation yields lifecycle and dequeue proposal, timeout and duplicate guarded");
+}
+
+static void test_serialized_owner(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0};
+	struct a7_acpm_read_owner owner = {0}, prepared;
+	struct a7_acpm_reply_decision result, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	memset(&result, 0xa5, sizeof(result)); saved = result;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 2, 100, 20) == -1);
+	assert(owner.generation == 0);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 100, 20) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_PREPARED && owner.generation == 1);
+	prepared = owner;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 3, 101) == -1);
+	assert(a7_acpm_owner_dispatched(&owner, 0, 1) == -1);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 101, 20) == -1);
+	assert(memcmp(&prepared, &owner, sizeof(owner)) == 0);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 3, 102) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_WAITING);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = 0x55U << 8;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 103) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_REPLY);
+	assert(a7_acpm_owner_finish(&owner, 0, 1, 0, 0, 0, 0, &result) == -1);
+	assert(memcmp(&saved, &result, sizeof(result)) == 0);
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 0, &result) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_IDLE && result.response_value == 0x55);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 0, 0, 0, 0, 110, 20) == 0);
+	assert(owner.generation == 2 && owner.plan.sequence == 2);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == -1);
+	assert(a7_acpm_owner_dispatched(&owner, 2, 0) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 0, 0, 0, 0, 120, 20) == -1);
+
+	/* Independent synthetic sessions for each failure path. */
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 0, 0, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 120) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && owner.life.state == A7_ACPM_WAIT_EXPIRED);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 1, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] ^= 1U;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = (2U << 24) | (0x55U << 8);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_REPLY);
+	result = saved;
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 3, &result) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && memcmp(&saved, &result, sizeof(result)) == 0);
+	owner = prepared;
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	assert(a7_acpm_owner_finish(&owner, 1, 1, 0, 0, 0, 0, &result) == 0);
+	assert(result.firmware_status == 2 && result.response_value == 0);
+	puts("PASS: serialized owner rejects stale completion and faults on ambiguous transport");
+}
+
+struct mock_tx_trace {
+	unsigned int count, fail_at;
+	enum a7_acpm_tx_event event[8];
+	unsigned int offset[8], value[8];
+};
+
+static int mock_tx_sink(void *context, enum a7_acpm_tx_event event,
+			unsigned int offset, unsigned int value)
+{
+	struct mock_tx_trace *trace = context;
+	unsigned int i = trace->count++;
+	assert(i < 8);
+	trace->event[i] = event;
+	trace->offset[i] = offset;
+	trace->value[i] = value;
+	return trace->fail_at == trace->count ? -1 : 0;
+}
+
+static void test_ordered_mock_publication(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0}, altered;
+	struct a7_acpm_read_owner owner = {0}, prepared;
+	struct mock_tx_trace trace = {0};
+	unsigned int i;
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f,
+				    3, 3, 0, 0, 100, 20) == 0);
+	prepared = owner;
+	assert(a7_acpm_owner_publish_mock(&owner, 0, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(trace.count == 0 && owner.phase == A7_ACPM_OWNER_PREPARED);
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_WAITING && trace.count == 8);
+	for (i = 0; i < 4; i++) {
+		assert(trace.event[i] == A7_ACPM_TX_WORD);
+		assert(trace.offset[i] == 0x230U + i * 4U);
+		assert(trace.value[i] == prepared.plan.request.word[i]);
+	}
+	assert(trace.event[4] == A7_ACPM_TX_ORDER_PAYLOAD);
+	assert(trace.event[5] == A7_ACPM_TX_FRONT && trace.offset[5] == 0x104U);
+	assert(trace.value[5] == 0U);
+	assert(trace.event[6] == A7_ACPM_TX_ORDER_FRONT);
+	assert(trace.event[7] == A7_ACPM_TX_DOORBELL);
+	assert(trace.offset[7] == 8U && trace.value[7] == 0x40000U);
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(trace.count == 8);
+
+	/* Fail at every publication event, then prove retry is blocked. */
+	for (i = 1; i <= 8; i++) {
+		owner = prepared;
+		memset(&trace, 0, sizeof(trace));
+		trace.fail_at = i;
+		assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+			3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.count == i);
+		assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+			3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+		assert(trace.count == i);
+	}
+
+	/* Changed geometry/indices or tampered command: no events emitted. */
+	memset(&trace, 0, sizeof(trace)); owner = prepared; altered = ch;
+	altered.ch.rx_front = 0x110U;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &altered,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	owner = prepared;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		2, 2, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	owner = prepared; owner.plan.request.word[1] = 1U;
+	assert(a7_acpm_owner_publish_mock(&owner, 1, &fw, &ch,
+		3, 3, 0, 0, mock_tx_sink, &trace) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && !trace.count);
+	puts("PASS: ordered mock publication and all eight injected failure stages");
+}
+
+struct ack_trace {
+	struct a7_acpm_ack_sample state;
+	enum a7_acpm_ack_event events[6];
+	unsigned int offsets[6], values[6];
+	unsigned int calls, reads, fail_at, fail_read, arrival;
+};
+static int ack_read(void *context, struct a7_acpm_ack_sample *out)
+{
+	struct ack_trace *a = context;
+	a->reads++;
+	if (a->reads == a->fail_read)
+		return -1;
+	*out = a->state;
+	return 0;
+}
+static int ack_sink(void *context, enum a7_acpm_ack_event event,
+	unsigned int offset, unsigned int value)
+{
+	struct ack_trace *a = context;
+	unsigned int i = a->calls++;
+	assert(i < 6);
+	a->events[i] = event; a->offsets[i] = offset; a->values[i] = value;
+	if (a->calls == a->fail_at)
+		return -1;
+	if (event == A7_ACPM_ACK_REAR)
+		a->state.rx_rear = value;
+	if (event == A7_ACPM_ACK_CLEAR) {
+		a->state.status &= ~value;
+		if (a->arrival)
+			a->state.rx_front = 1;
+	}
+	if (event == A7_ACPM_ACK_REASSERT)
+		a->state.status |= value;
+	return 0;
+}
+static void test_acknowledgement_mock(void)
+{
+	struct a7_legacy_framework_prefix fw = {0};
+	struct a7_legacy_ipc_channel ch = {0};
+	struct a7_acpm_read_owner owner = {0}, accepted;
+	struct a7_acpm_reply_decision out, saved;
+	struct s2mpu08_a7_acpm_frame ring[4] = {{{0}}};
+	struct ack_trace trace = {0}, initial;
+	unsigned int i;
+
+	fw.ipc_channels = 0x900; fw.ipc_ap_max = 4;
+	ch.id = 2; ch.type = A7_ACPM_QUEUE_TYPE; ch.ap_poll = 1;
+	ch.ch.q_len = 4; ch.ch.q_elem_size = 16;
+	ch.ch.rx_rear = 0x100; ch.ch.rx_front = 0x104;
+	ch.ch.tx_rear = 0x108; ch.ch.tx_front = 0x10c;
+	ch.ch.rx_base = 0x200; ch.ch.tx_base = 0x400;
+	assert(a7_acpm_owner_prepare(&owner, &fw, &ch, 1, 0x4f, 3, 3, 3, 3, 100, 20) == 0);
+	assert(a7_acpm_owner_dispatched(&owner, 1, 1) == 0);
+	ring[3].word[0] = owner.plan.request.word[0];
+	ring[3].word[1] = 0x55U << 8;
+	assert(a7_acpm_owner_observe(&owner, 1, ring, 4, 3, 0, 102) == 0);
+	accepted = owner;
+	trace.state.rx_rear = 3;
+	trace.state.status = 4U | 8U; /* unrelated channel must survive */
+	trace.state.frame = ring[3];
+	initial = trace;
+	memset(&out, 0xa5, sizeof(out)); saved = out;
+	assert(a7_acpm_owner_ack_mock(&owner, 0, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(!trace.calls && !trace.reads);
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == 0);
+	assert(owner.phase == A7_ACPM_OWNER_IDLE && out.response_value == 0x55);
+	assert(trace.calls == 5 && trace.reads == 3);
+	assert(trace.events[0] == A7_ACPM_ACK_ORDER_READ);
+	assert(trace.events[1] == A7_ACPM_ACK_REAR && trace.offsets[1] == 0x108 && trace.values[1] == 0);
+	assert(trace.events[2] == A7_ACPM_ACK_ORDER_REAR);
+	assert(trace.events[3] == A7_ACPM_ACK_CLEAR && trace.offsets[3] == 0x20 && trace.values[3] == 4);
+	assert(trace.events[4] == A7_ACPM_ACK_ORDER_IRQ && trace.state.status == 8);
+
+	for (i = 1; i <= 5; i++) {
+		owner = accepted; trace = initial; trace.fail_at = i; out = saved;
+		assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.calls == i);
+		assert(memcmp(&out, &saved, sizeof(out)) == 0);
+	}
+	for (i = 1; i <= 3; i++) {
+		owner = accepted; trace = initial; trace.fail_read = i; out = saved;
+		assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+		assert(owner.phase == A7_ACPM_OWNER_FAULT && memcmp(&out, &saved, sizeof(out)) == 0);
+	}
+	owner = accepted; trace = initial; trace.state.frame.word[3] = 1; out = saved;
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(!trace.calls && owner.phase == A7_ACPM_OWNER_FAULT);
+	owner = accepted; trace = initial; trace.arrival = 1; out = saved;
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(owner.phase == A7_ACPM_OWNER_FAULT && trace.calls == 6);
+	assert(trace.events[5] == A7_ACPM_ACK_REASSERT && trace.offsets[5] == 0x1c && trace.values[5] == 4);
+	assert(trace.state.status == 12 && memcmp(&out, &saved, sizeof(out)) == 0);
+	assert(a7_acpm_owner_ack_mock(&owner, 1, &fw, &ch, ack_read, ack_sink, &trace, &out) == -1);
+	assert(trace.calls == 6);
+	puts("PASS: mock RX dequeue, IRQ clear/recheck and arrival race");
+}
+
 int main(void)
 {
+	test_acknowledgement_mock();
+	test_ordered_mock_publication();
+	test_serialized_owner();
+	test_single_observation_dequeue_decision();
 	test_lifecycle_corruption_and_cross_session_clock();
 	test_offline_atomic_read_begin();
 	test_mock_safe_sequence_allocation();

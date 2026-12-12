@@ -1,0 +1,13 @@
+{
+  "upstream_repository": "cawilliamson/android_device_phh_treble",
+  "upstream_revision": "ad694645eb591f00b3acced10b546397812435ec",
+  "upstream_base_git_blob": "56d03d3e737a535ba674fc5624bea11a80b0351f",
+  "modified_base_sha256": "010f1d3de6ebf110097228ceffe3995e6a31346d5c8c65691af3d6d55eded077",
+  "extra_vndk_versions": [
+    29
+  ],
+  "android_build_run": false,
+  "policy_compile_passed": false,
+  "kernel_backports_implemented": false,
+  "hardware_boot_tested": false
+}

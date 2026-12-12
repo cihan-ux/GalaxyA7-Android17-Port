@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "target": "SM-A750F",
+  "device": "a7y18lte",
+  "stock_evidence": "User-supplied physical-device report, 2026-12-04; not collected by this workspace",
+  "stock_kernel_release": "4.4.177-22371317",
+  "stock_sdk": 29,
+  "stock_firmware": "A750FXXU5CVG1",
+  "stock_system_root_image": false,
+  "stock_ab_update_property": "",
+  "stock_dynamic_partitions_property": "",
+  "launch_api": 26,
+  "vendor_vndk": 29,
+  "vndklite": true,
+  "nominal_ram_gib": 4,
+  "physical_system_partition_bytes": null,
+  "system_filesystem_capacity_approx_gib": 3.6,
+  "gsi_architecture": "unresolved",
+  "gsi_root_layout": "unresolved",
+  "filesystem_candidate": "ext4",
+  "base_url": "https://github.com/eyzner/LineageOS-GSI/releases/download/lineage-24.0-20261029/lineage-24.0-20261029-UNOFFICIAL-arm64_bvN.img.xz",
+  "archive_bytes": 940306300,
+  "archive_sha256": "e6096462437491afcd309638a7ff42ab4ff2255396f1bf225af0783b6f0ad703",
+  "image_bytes": 2400296960,
+  "image_sha256": "b200c87fa58aaa24bb1299b0e3c624a0a7421d9b86872f2476722f95f67c9df0",
+  "treble_source": "cawilliamson/android_device_phh_treble",
+  "treble_revision": "ad694645eb591f00b3acced10b546397812435ec",
+  "vndk29_aosp_revision": "bef5d37dda9360940964f097d612c8032e140961",
+  "hardware_boot_tested": false,
+  "factory_system_reference": {
+    "firmware": "A750FXXU5CVG1",
+    "pit": "A7Y18LTE_EUR_OPEN.pit",
+    "device_type": "MMC",
+    "identifier": 20,
+    "start_block": 425984,
+    "block_count": 7995392,
+    "block_bytes": 512,
+    "capacity_bytes": 4093640704,
+    "live_alias_matches_identifier": true,
+    "live_capacity_verified": false
+  },
+  "stock_system_filesystem_capacity_bytes": 3954089984,
+  "stock_manifest_target_levels_observed": [
+    1
+  ],
+  "candidate_system_fcm_levels_observed": [
+    7,
+    8,
+    202404,
+    202504,
+    202604
+  ],
+  "stock_userspace_architecture": "arm64",
+  "stock_binder_bits": "unknown",
+  "stock_system_root_mount": {
+    "filesystem": "ext4",
+    "source_kind": "dm",
+    "separate_system_mount_observed": false
+  }
+}
