@@ -99,3 +99,23 @@ Compared pinned modern SoC DTS with legacy source
 No display, storage, network or USB is enabled in the RAM-only
 configuration; this is a laboratory configuration independent of
 the Android configuration and does not replace it.
+
+## Local Android/Termux diagnostics (no PC required)
+
+If Python and a privileged shell are already available on the working A7,
+the standalone read-only collector can run locally:
+
+```sh
+su -c "$PREFIX/bin/python $HOME/GalaxyA7-Android17-Port/tools/collect_a7_memory.py --local --output $HOME/a7-live-boot-evidence.json"
+```
+
+Use the existing checkout path or adjust it to the actual local path. The
+output is a new private JSON file; it is never uploaded automatically.
+Review before sharing. In local mode the collector additionally records
+dynamic reservation alignment/allocation ranges, no-map/reusable flags,
+the FDT header reservation table, numeric timer properties, current
+clocksource, allowlisted console names and counts of known pstore record
+types. It reads no pstore log contents and exports neither raw FDT nor
+bootargs. Missing properties remain unknown; the report is not permission
+to boot or flash. No device settings, storage partitions or firmware
+are modified.

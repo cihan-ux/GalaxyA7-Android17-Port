@@ -1,7 +1,7 @@
 """Read-only DT memory evidence tests; never call a phone."""
 import struct
 import unittest
-from tools.collect_a7_memory import ROOT, ranges, list_names, collect
+from tools.collect_a7_memory import ROOT, ranges, list_names, collect, live_header_reservations, collect_local_boot, safe_dt_path
 
 def pack(*values):
     return struct.pack(">" + "I" * len(values), *values)
@@ -65,3 +65,53 @@ class MemoryDiagnosticsTests(unittest.TestCase):
         self.assertFalse(report["boot_ready"])
         with self.assertRaises(ValueError):
             list_names(("\n".join("node" + str(i) for i in range(513)) + "\n").encode())
+
+    def test_dynamic_constraints_and_flags(self):
+        props, ls = fixture()
+        p = ROOT + "/reserved-memory/crypto/"
+        props[p + "no-map"] = b""
+        props[p + "reusable"] = b"malformed"
+        props[p + "alignment"] = pack(0x100000)
+        props[p + "alloc-ranges"] = pack(0, 0xc0000000, 0x40000000)
+        node = collect(props.get, ls)["reserved"][0]
+        self.assertIs(node["no_map"], True)
+        self.assertIsNone(node["reusable"])
+        self.assertEqual(node["alignment_bytes"], 0x100000)
+        self.assertEqual(node["allocation_ranges"], [{"start": "0xc0000000", "size_bytes": 0x40000000}])
+        self.assertIs(collect(props.get, ls)["reserved"][1]["no_map"], False)
+
+    def test_sanitized_live_header_timer_and_console_data(self):
+        # Valid header reservation table; struct/string payload is irrelevant.
+        table = struct.pack(">QQQQ", 0xe0000000, 0xd00000, 0, 0)
+        dtb = pack(0xd00dfeed, 80, 72, 76, 40, 17, 16, 0, 4, 4) + table + b"PRIVATE!"
+        self.assertEqual(live_header_reservations(dtb),
+                         [{"start": "0xe0000000", "size_bytes": 0xd00000}])
+        props, ls = fixture()
+        props[ROOT + "/timer/clock-frequency"] = pack(26000000)
+        props[ROOT + "/timer/interrupts"] = pack(1, 13, 0xff01)
+        files = {
+            "/sys/firmware/fdt": dtb,
+            "/proc/consoles": b"ram -W- (E) 5:1\nPRIVATE -W-\n",
+            "/sys/devices/system/clocksource/clocksource0/current_clocksource": b"arch_sys_counter\n",
+        }
+        report = collect_local_boot(collect(props.get, ls), props.get,
+                                    lambda path, n: files.get(path),
+                                    lambda path: ["console-ramoops-0", "dmesg-ramoops-1", "SECRET"])
+        self.assertEqual(report["timer"]["clock-frequency"], 26000000)
+        self.assertEqual(report["console_names"], ["ram", "other"])
+        self.assertEqual(report["pstore_record_types"]["console"], 1)
+        self.assertFalse(report["boot_ready"])
+        self.assertNotIn("PRIVATE", repr(report))
+        self.assertNotIn("SECRET", repr(report))
+
+    def test_malformed_fdt_and_path_rejected(self):
+        for data in (None, b"", b"x" * 40):
+            with self.assertRaises(ValueError):
+                live_header_reservations(data)
+        table = struct.pack(">QQ", 0xe0000000, 0x1000)
+        dtb = pack(0xd00dfeed, 64, 56, 60, 40, 17, 16, 0, 4, 4) + table + b"abcdefgh"
+        with self.assertRaises(ValueError):
+            live_header_reservations(dtb)  # missing terminator
+        self.assertTrue(safe_dt_path(ROOT + "/#size-cells"))
+        self.assertFalse(safe_dt_path(ROOT + "/../self"))
+        self.assertFalse(safe_dt_path(ROOT + "-other"))

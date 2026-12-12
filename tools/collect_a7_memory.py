@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Read only selected live DT memory properties via USB ADB; no raw dump or root."""
+"""Collect only selected live DT/boot evidence via USB ADB or local Android."""
 import argparse
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import struct
 import sys
 
 ROOT = "/proc/device-tree"
 MAX_PROPERTY = 4096
+MAX_FDT = 4 * 1024 * 1024
 MAX_NODES = 512
 MAX_LISTING = 64 * 1024
 NODE = re.compile(r"#?[A-Za-z0-9_,.+-]{1,80}(?:@[0-9A-Fa-fxX,]{1,24})?")
@@ -56,7 +58,8 @@ def widths(read, path):
 
 def describe(read, ls, path, a, s, kind):
     item = {"kind": kind, "ranges": None, "dynamic_size_bytes": None,
-            "status": "unknown"}
+            "status": "unknown", "no_map": None, "reusable": None,
+            "alignment_bytes": None, "allocation_ranges": None}
     try:
         props = list_names(ls(path))
         if "status" not in props:
@@ -65,6 +68,15 @@ def describe(read, ls, path, a, s, kind):
             status = read(path + "/status")
             if status in (b"okay\0", b"ok\0", b"disabled\0", b"reserved\0"):
                 item["status"] = status[:-1].decode("ascii")
+        if kind != "memory":
+            # Distinguish absent flags from unreadable/malformed properties.
+            for name, key in (("no-map", "no_map"), ("reusable", "reusable")):
+                item[key] = False if name not in props else (
+                    True if read(path + "/" + name) == b"" else None)
+            if "alignment" in props:
+                item["alignment_bytes"] = cells(read(path + "/alignment"), s)
+            if "alloc-ranges" in props:
+                item["allocation_ranges"] = ranges(read(path + "/alloc-ranges"), a, s)
         if kind == "memory" and read(path + "/device_type") != b"memory\0":
             raise ValueError("unverified memory node type")
         if "reg" in props:
@@ -125,9 +137,117 @@ def collect(read, ls):
         report["errors"].append("overlapping RAM ranges")
     return report
 
+def safe_dt_path(path):
+    return (path == ROOT or path.startswith(ROOT + "/")) and all(
+        NODE.fullmatch(part) and part not in (".", "..")
+        for part in path[len(ROOT):].split("/") if part)
+
+
+def bounded_file(path, maximum):
+    try:
+        with open(path, "rb") as f:
+            data = f.read(maximum + 1)
+        return data if len(data) <= maximum else None
+    except OSError:
+        return None
+
+
+def local_read(path):
+    return bounded_file(path, MAX_PROPERTY) if safe_dt_path(path) else None
+
+
+def local_ls(path):
+    if not safe_dt_path(path):
+        return None
+    # Directory contents never leave the process except as allowlisted geometry.
+    try:
+        with os.scandir(path) as entries:
+            names = []
+            for entry in entries:
+                names.append(entry.name)
+                if len(names) > MAX_NODES:
+                    return None
+        data = ("\n".join(sorted(names)) + "\n").encode("ascii")
+        return data if len(data) <= MAX_LISTING else None
+    except (OSError, UnicodeError):
+        return None
+
+
+def live_header_reservations(data):
+    # Parse only the FDT header reservation table; never write or export raw FDT.
+    if not data or not 40 <= len(data) <= MAX_FDT:
+        raise ValueError("unreadable FDT")
+    magic, total, off_struct, off_strings, off_rsv = struct.unpack_from(">5I", data)
+    if (magic != 0xd00dfeed or total != len(data) or
+            not 40 <= off_struct <= total or not 40 <= off_strings <= total or off_struct % 4):
+        raise ValueError("invalid FDT header")
+    limit = min(off_struct, off_strings, total)
+    if off_rsv < 40 or off_rsv % 8 or off_rsv + 16 > limit:
+        raise ValueError("invalid FDT reservation map")
+    result = []
+    for pos in range(off_rsv, limit - 15, 16):
+        addr, size = struct.unpack_from(">QQ", data, pos)
+        if addr == size == 0:
+            return result
+        if not size or addr + size > 1 << 64 or len(result) >= MAX_NODES:
+            raise ValueError("invalid FDT reservation entry")
+        result.append({"start": hex(addr), "size_bytes": size})
+    raise ValueError("unterminated FDT reservation map")
+
+
+def collect_local_boot(report, read=local_read, read_file=bounded_file, enumerate_dir=os.listdir):
+    report["fdt_header_reservations"] = None
+    try:
+        report["fdt_header_reservations"] = live_header_reservations(
+            read_file("/sys/firmware/fdt", MAX_FDT))
+    except (ValueError, struct.error):
+        report["errors"].append("live FDT header unavailable or malformed")
+    # Numeric DT properties only. A frequency declaration is not a CNTFRQ measurement.
+    timer = {}
+    for name in ("clock-frequency", "interrupts"):
+        value = read(ROOT + "/timer/" + name)
+        if (value is not None and 0 < len(value) <= 64 and len(value) % 4 == 0 and
+                (name != "clock-frequency" or len(value) == 4)):
+            result = [int.from_bytes(value[i:i+4], "big") for i in range(0, len(value), 4)]
+            timer[name] = result[0] if name == "clock-frequency" and len(result) == 1 else result
+        else:
+            timer[name] = None
+    source = read_file("/sys/devices/system/clocksource/clocksource0/current_clocksource", 256)
+    known = {b"arch_sys_counter", b"arch_mem_counter", b"exynos_mct", b"exynos-mct",
+             b"jiffies", b"dummy_timer"}
+    timer["current_clocksource"] = (source.strip().decode("ascii") if source and source.strip() in known
+                                     else "unrecognized" if source else None)
+    report["timer"] = timer
+
+    raw = read_file("/proc/consoles", 16384)
+    consoles = None
+    if raw is not None:
+        consoles = []
+        for line in raw.splitlines():
+            fields = line.split()
+            if not fields:
+                continue
+            name = fields[0]
+            consoles.append(name.decode("ascii") if re.fullmatch(
+                rb"(?:ram|ttySAC[0-9]{1,2}|ttyAMA[0-9]{1,2}|ttyS[0-9]{1,2}|tty[0-9]{1,2}|hvc[0-9]{1,2})",
+                name) else "other")
+    # Only permitted console patterns, never raw bootargs or console content.
+    report["console_names"] = consoles
+    try:
+        names = enumerate_dir("/sys/fs/pstore")
+        report["pstore_record_types"] = {
+            prefix: sum(bool(re.fullmatch(prefix + r"-ramoops(?:-[0-9]+)?", n)) for n in names)
+            for prefix in ("dmesg", "console", "pmsg", "ftrace")
+        }
+    except OSError:
+        report["pstore_record_types"] = None
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", default="adb")
+    parser.add_argument("--local", action="store_true", help="read local Android proc/sys; no ADB or privilege escalation")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     def run(command, path):
@@ -156,7 +276,8 @@ def main():
     try:
         if args.output.exists():
             raise ValueError("output exists")
-        report = collect(read, ls)
+        report = (collect_local_boot(collect(local_read, local_ls))
+                  if args.local else collect(read, ls))
         fd = os.open(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(report, f, indent=2)
