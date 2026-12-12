@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * SM-A750F rev05 live RAM geometry experiment; NOT BOOTABLE / NOT FLASHABLE.
- * Source: docs/a7-live-rev05-evidence.md (sanitized user report).
+ * Source: config/a7-live-rev05-memory-reference.json (original 12-byte cells).
  * Older rev03 lab covers historical hardware revisions 3..255.
  * This distinct lab is deliberately specific to observed revision 5.
  * Dynamic allocations, live FDT header reservations and bootloader
@@ -41,7 +41,7 @@
 		};
 
 		dram-test@80002000 {
-			reg = <0x0 0x80002000 0x200000>;
+			reg = <0x0 0x80002000 0x2000>;
 			no-map;
 		};
 

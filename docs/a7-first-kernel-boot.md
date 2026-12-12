@@ -57,14 +57,14 @@ this step.
 ## Exynos source integration gate
 
 The Rev05 memory lab has compiled successfully (CI run 48971831840).
-Three banks total 4053 MiB, ten fixed regions total 214437888 bytes.
+Three banks total 4053 MiB. Re-reading the original byte cells corrected the\ndram-test region size from 0x200000 to 0x2000: ten fixed regions now\ntotal 212348928 bytes. The earlier larger value was a transcription error.
 Dynamic/bootloader reservations are still unresolved.
 
 The separate [RAM-only integration workflow](../.github/workflows/a7-ram-kernel-integration.yml)
 builds the **same pinned Exynos7885 source** (Linux 6.15-rc1,
 c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c), verifies the resolved
 configuration and core driver objects, and compiles the Rev05 DTB.
-It attempts a virtual boot using QEMU's own GICv2/PL011 DTB, four
+CI run 48976969943 successfully booted the 6035968-byte Image using\nQEMU's own GICv2/PL011 DTB, four
 Cortex-A53 CPUs and an external RAM-only CPIO. PID 1 reports the number
 of online CPUs and tests monotonic time across a 100 ms sleep. The
 A7 DTB is **not** passed to QEMU; Exynos silicon, bootloader and
@@ -119,3 +119,34 @@ types. It reads no pstore log contents and exports neither raw FDT nor
 bootargs. Missing properties remain unknown; the report is not permission
 to boot or flash. No device settings, storage partitions or firmware
 are modified.
+
+## Offline Samsung boot contract (no packaged boot image)
+
+The earlier factory report describes a 2048-byte page, a three-entry
+DTBH v2 table with revision ranges 0, 1–2 and 3–255, and 544 bytes
+following the declared DTBH. Rev05 selects the factory 3–255 range.
+Neither the contents nor authentication of the trailing bytes are
+established by size. The new Rev05 experiment is a single-revision lab,
+not a stock selector replacement.
+
+The [offline contract tool](../tools/check_a7_boot_contract.py) parses
+the compiled ARM64 Image's 64-byte header, distinguishes the effective
+runtime image footprint from file size, verifies the DTB size/geometry
+and estimates a hypothetical unsigned one-DTB container **by arithmetic
+only**. It never creates boot.img. The ARM64 boot protocol requires the
+Image at its header text_offset above a 2 MiB aligned base, DTB 8-byte
+alignment and <= 2 MiB size, and correct register/CPU state at handoff.
+See the [pinned kernel documentation](https://github.com/Mollomm1/linux-exynos7885/blob/c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c/Documentation/arch/arm64/booting.rst).
+Actual bootloader loading, decompression and authentication are not
+proven by container size. Do not assume historical chosen initrd
+placeholders are the physical runtime placement.
+
+To obtain load-address **fields** and kernel compression magic from an
+already saved, local regular boot backup, without exposing cmdline,
+extracting payloads or touching a block device:
+
+```sh
+python3 tools/check_a7_boot_contract.py stock-header /path/to/existing/boot.img
+```
+
+This report does not authorize flash and does not read a live partition.

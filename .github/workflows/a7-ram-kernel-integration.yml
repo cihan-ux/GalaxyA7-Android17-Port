@@ -7,6 +7,10 @@ name: Exynos7885 RAM-only integrated kernel and Rev05 DTB (NOT FLASHABLE)
       - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
       - 'tools/check_a7_ram_kernel_config.py'
       - 'tools/check_a7_rev05_memory_dtb.py'
+      - 'config/a7-live-rev05-memory-reference.json'
+      - 'config/a7-stock-boot-memory-reference.json'
+      - 'tools/check_a7_boot_contract.py'
+      - 'tests/test_a7_boot_contract.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -93,6 +97,11 @@ jobs:
           fi
           sha256sum out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/inputs-sha256.txt
           stat -c '%n %s bytes' out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/sizes.txt
+      - name: Validate offline ARM64 boot contract without generating boot image
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_a7_boot_contract.py -v
+          python3 tools/check_a7_boot_contract.py candidate --image out/arch/arm64/boot/Image --dtb out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb --initramfs ram-payload/initramfs.cpio.gz | tee evidence/boot-contract.json
       - name: Boot the same Exynos-enabled Image on virtual GICv2 and four Cortex-A53 CPUs
         run: |
           set -euo pipefail

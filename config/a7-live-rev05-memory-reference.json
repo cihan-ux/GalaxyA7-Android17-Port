@@ -1,0 +1,46 @@
+{
+  "source": "Sanitized allowlisted register cells from user-provided a7_final_report.txt, lines 92–119, dated 2026-12-09 (live Android 11). Property names from a7_advanced_report.txt, lines 187–288.",
+  "model": "SM-A750F",
+  "revision": 5,
+  "reg_cell_format": "big-endian 2 address cells + 1 size cell",
+  "memory": {
+    "memory@80000000": "00 00 00 00 80 00 00 00 3d 50 00 00",
+    "memory@880000000": "00 00 00 08 80 00 00 00 80 00 00 00",
+    "memory@900000000": "00 00 00 09 00 00 00 00 00 00 00 00",
+    "memory@c0000000": "00 00 00 00 c0 00 00 00 40 00 00 00"
+  },
+  "fixed_reservations": {
+    "abox@e9400000": "00 00 00 00 e9 40 00 00 00 40 00 00",
+    "cp-logging@fdc00000": "00 00 00 00 fd c0 00 00 02 00 00 00",
+    "dram-test@80002000": "00 00 00 00 80 00 20 00 00 00 20 00",
+    "framebuffer@ec000000": "00 00 00 00 ec 00 00 00 01 40 00 00",
+    "gnss@ffc00000": "00 00 00 00 ff c0 00 00 00 40 00 00",
+    "modem@f5400000": "00 00 00 00 f5 40 00 00 08 80 00 00",
+    "sec-debug@80000000": "00 00 00 00 80 00 00 00 00 00 10 00",
+    "seclog@c0000000": "00 00 00 00 c0 00 00 00 00 08 00 00",
+    "tima@b8000000": "00 00 00 00 b8 00 00 00 00 20 00 00",
+    "wifibt@e9000000": "00 00 00 00 e9 00 00 00 00 40 00 00"
+  },
+  "dynamic_reservation_properties": {
+    "btabox_rmem": [
+      "size"
+    ],
+    "crypto": [
+      "size",
+      "alignment",
+      "ion,reusable"
+    ],
+    "video_stream": [
+      "size",
+      "alignment",
+      "alloc-ranges",
+      "ion,reusable",
+      "ion,secure"
+    ]
+  },
+  "live_fixed_generic_no_map_present": false,
+  "live_fixed_generic_reusable_present": false,
+  "dynamic_values_available": false,
+  "live_fdt_header_reservations_available": false,
+  "boot_ready": false
+}

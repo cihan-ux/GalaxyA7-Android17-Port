@@ -5,6 +5,8 @@ name: A7 rev05 live-memory DTB experiment (NOT FLASHABLE)
       - '.github/workflows/a7-rev05-memory-lab.yml'
       - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
       - 'tools/check_a7_rev05_memory_dtb.py'
+      - 'config/a7-live-rev05-memory-reference.json'
+      - 'tests/test_a7_live_memory_reference.py'
       - 'docs/a7-live-rev05-evidence.md'
   workflow_dispatch:
 permissions:
@@ -39,6 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
+          python3 -m unittest discover -s tests -p test_a7_live_memory_reference.py -v
           dtb=out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb
           python3 tools/check_a7_rev05_memory_dtb.py "$dtb" | tee evidence/validation.txt
           sha256sum "$dtb" | tee evidence/dtb-sha256.txt
@@ -64,7 +67,10 @@ jobs:
           cp "$dtb" bad-emmc.dtb
           fdtput -t s bad-emmc.dtb /soc@0/mmc@13500000 status okay
           reject bad-emmc.dtb
-          echo 'Four deliberately invalid DTBs rejected.' | tee evidence/negative-tests.txt
+          cp "$dtb" bad-dram-size.dtb
+          fdtput -t x bad-dram-size.dtb /reserved-memory/dram-test@80002000 reg 0 80002000 200000
+          reject bad-dram-size.dtb
+          echo 'Five deliberately invalid DTBs rejected.' | tee evidence/negative-tests.txt
       - name: Preserve checksums and validation evidence only
         if: always()
         uses: actions/upload-artifact@v4

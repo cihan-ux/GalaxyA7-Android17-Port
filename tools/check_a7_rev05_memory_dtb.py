@@ -1,26 +1,33 @@
 #!/usr/bin/env python3
 """Validate compiled A7 Rev05 memory lab DTB; never a boot authorization."""
 import argparse
+import json
+from pathlib import Path
 import subprocess
 import sys
 
-RAM = {
-    "memory@80000000": (0x80000000, 0x3d500000),
-    "memory@c0000000": (0xc0000000, 0x40000000),
-    "memory@880000000": (0x880000000, 0x80000000),
-}
-FIXED = {
-    "sec-debug@80000000": (0x80000000, 0x1000),
-    "dram-test@80002000": (0x80002000, 0x200000),
-    "tima@b8000000": (0xb8000000, 0x200000),
-    "seclog@c0000000": (0xc0000000, 0x80000),
-    "wifibt@e9000000": (0xe9000000, 0x400000),
-    "abox@e9400000": (0xe9400000, 0x400000),
-    "framebuffer@ec000000": (0xec000000, 0x1400000),
-    "modem@f5400000": (0xf5400000, 0x8800000),
-    "cp-logging@fdc00000": (0xfdc00000, 0x2000000),
-    "gnss@ffc00000": (0xffc00000, 0x400000),
-}
+REFERENCE = Path(__file__).resolve().parents[1] / "config/a7-live-rev05-memory-reference.json"
+
+
+def decode_reg(raw):
+    """Decode exactly two big-endian address cells and one size cell."""
+    data = bytes.fromhex(raw)
+    if len(data) != 12:
+        raise ValueError("invalid reference reg: expected 12 bytes")
+    return int.from_bytes(data[:8], "big"), int.from_bytes(data[8:], "big")
+
+
+def load_reference(path=REFERENCE):
+    data = json.loads(path.read_text())
+    if (data.get("model"), data.get("revision"), data.get("boot_ready")) != ("SM-A750F", 5, False):
+        raise ValueError("wrong memory reference identity")
+    ram = {name: decode_reg(cells) for name, cells in data["memory"].items()}
+    fixed = {name: decode_reg(cells) for name, cells in data["fixed_reservations"].items()}
+    # The legacy live tree had one zero-size upper bank placeholder.
+    ram = {name: pair for name, pair in ram.items() if pair[1]}
+    if len(ram) != 3 or len(fixed) != 10:
+        raise ValueError("incomplete Rev05 evidence")
+    return ram, fixed
 
 
 def require(condition, message):
@@ -60,6 +67,7 @@ def nonoverlapping(ranges, label):
 
 
 def check(dtb):
+    RAM, FIXED = load_reference()
     require(prop(dtb, "/", "compatible") == "samsung,a7y18lte samsung,exynos7885",
             "not A7/Exynos7885")
     require(prop(dtb, "/", "model") ==
