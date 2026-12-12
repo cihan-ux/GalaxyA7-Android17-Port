@@ -59,7 +59,8 @@ def widths(read, path):
 def describe(read, ls, path, a, s, kind):
     item = {"kind": kind, "ranges": None, "dynamic_size_bytes": None,
             "status": "unknown", "no_map": None, "reusable": None,
-            "alignment_bytes": None, "allocation_ranges": None}
+            "alignment_bytes": None, "alignment_cells": None, "allocation_ranges": None,
+            "ion_reusable": None, "ion_secure": None}
     try:
         props = list_names(ls(path))
         if "status" not in props:
@@ -70,11 +71,18 @@ def describe(read, ls, path, a, s, kind):
                 item["status"] = status[:-1].decode("ascii")
         if kind != "memory":
             # Distinguish absent flags from unreadable/malformed properties.
-            for name, key in (("no-map", "no_map"), ("reusable", "reusable")):
+            for name, key in (("no-map", "no_map"), ("reusable", "reusable"),
+                              ("ion,reusable", "ion_reusable"), ("ion,secure", "ion_secure")):
                 item[key] = False if name not in props else (
                     True if read(path + "/" + name) == b"" else None)
             if "alignment" in props:
-                item["alignment_bytes"] = cells(read(path + "/alignment"), s)
+                raw = read(path + "/alignment")
+                # Legacy ION alignment uses two cells even with #size-cells=1.
+                # Record the width as evidence; never normalize into a new DT.
+                if raw is None or len(raw) not in (4, 8):
+                    raise ValueError("invalid alignment width")
+                item["alignment_cells"] = len(raw) // 4
+                item["alignment_bytes"] = cells(raw, item["alignment_cells"])
             if "alloc-ranges" in props:
                 item["allocation_ranges"] = ranges(read(path + "/alloc-ranges"), a, s)
         if kind == "memory" and read(path + "/device_type") != b"memory\0":
@@ -218,6 +226,24 @@ def collect_local_boot(report, read=local_read, read_file=bounded_file, enumerat
     timer["current_clocksource"] = (source.strip().decode("ascii") if source and source.strip() in known
                                      else "unrecognized" if source else None)
     report["timer"] = timer
+    chosen = {}
+    for key in ("linux,initrd-start", "linux,initrd-end"):
+        raw = read(ROOT + "/chosen/" + key)
+        chosen[key] = hex(int.from_bytes(raw, "big")) if raw is not None and len(raw) in (4, 8) else None
+    report["chosen_initrd_fields"] = chosen
+
+    # The old platform-data ramoops probe updates these read-only parameters.
+    # Do not read /dev/mem, log contents or write module parameters.
+    params = {}
+    for key in ("mem_address", "mem_size", "record_size", "pmsg_size", "console_size"):
+        raw = read_file("/sys/module/ramoops/parameters/" + key, 128)
+        value = raw.strip() if raw is not None else b""
+        if re.fullmatch(rb"(?:0[xX][0-9a-fA-F]{1,16}|[0-9]{1,20})", value):
+            parsed = int(value, 16 if value.lower().startswith(b"0x") else 10)
+            params[key] = parsed if parsed < 1 << 64 else None
+        else:
+            params[key] = None
+    report["ramoops_parameters"] = params
 
     raw = read_file("/proc/consoles", 16384)
     consoles = None

@@ -150,3 +150,25 @@ python3 tools/check_a7_boot_contract.py stock-header /path/to/existing/boot.img
 ```
 
 This report does not authorize flash and does not read a live partition.
+
+## Legacy persistent logging lead (source inference, NOT live verified)
+
+The archived DT exposes exynos-snapshot and allowlisted prior bootarg
+ess_setup=0x91200000, but no ramoops DT node. The previous system report
+records CONFIG_EXYNOS_SNAPSHOT, SNAPSHOT_PSTORE, HOOK_LOGGER, SFRDUMP
+and PSTORE_RAM enabled; snapshot minimized mode and CORESIGHT disabled.
+The pinned legacy [exynos-ss.c](https://github.com/exynos7885-dev/kernel_samsung_exynos7885/blob/6020dfa8315134187f07ca903c9d2ed7ee0256f5/drivers/trace/exynos-ss.c)
+adds the sizes of enabled initial items and registers a ramoops platform
+device using the log_pstore subregion. The [source-inference check](../tools/check_a7_legacy_boot_evidence.py)
+calculates 18 MiB + 32 KiB total: log_pstore predicted at 0x92400000
+with 32 KiB capacity, 16 KiB record and pmsg sizes, no console buffer.
+It does not overlap the known archived fixed reservations, previous
+kernel code/data or chosen initrd. This calculation assumes that pinned
+source matches the previous ROM's running implementation.
+
+Do not reserve or write the inferred address. Verify actual read-only
+/sys/module/ramoops/parameters/{mem_address,mem_size,record_size,pmsg_size,console_size}
+from the current A7 kernel first; the legacy ramoops probe exports
+these values. A nonzero matching address still does not establish
+warm-reset persistence or compatibility with modern ramoops. No
+persistent console or safe recovery method has been proven.

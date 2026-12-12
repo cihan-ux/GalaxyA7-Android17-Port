@@ -17,8 +17,29 @@ mmc0 = 13500000.dwmmc0, mmc1 = 13550000.dwmmc2. Regulator summary associates vmm
 
 ## Separate Rev05 memory lab (not a boot candidate)
 
-The new [Rev05 memory lab DTS](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dts) retains the rev03 family peripheral restrictions, specializes the lab identity to revision 5, and encodes all three nonzero observed banks using the SoC's two address cells and one size cell. The mapped capacity is 4053 MiB before reservations; this is not Linux MemTotal. Ten fixed reservations are copied from the sanitized live evidence and conservatively marked no-map. The previous advanced report's property listing actually contains no generic no-map or reusable flags on the fixed reservations. The choice remains precautionary and NOT a stock reproduction. Live dynamic nodes: btabox_rmem has size; crypto has size, alignment and ion,reusable; video_stream has size, alignment, alloc-ranges, ion,reusable and ion,secure. The numeric dynamic values are absent from the report; vendor-specific ion,reusable is not the modern generic reusable binding. pstore is mounted in the previous ROM, but that alone establishes neither ramoops nor persistence. No dynamic reservation or live FDT header reservation has been inferred.
+The new [Rev05 memory lab DTS](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dts) retains the rev03 family peripheral restrictions, specializes the lab identity to revision 5, and encodes all three nonzero observed banks using the SoC's two address cells and one size cell. The mapped capacity is 4053 MiB before reservations; this is not Linux MemTotal. Ten fixed reservations are copied from the sanitized live evidence and conservatively marked no-map. The previous advanced report's property listing actually contains no generic no-map or reusable flags on the fixed reservations. The choice remains precautionary and NOT a stock reproduction. Live dynamic nodes: btabox_rmem has size; crypto has size, alignment and ion,reusable; video_stream has size, alignment, alloc-ranges, ion,reusable and ion,secure. The text listing lacked numeric dynamic values; the archived device tree supplies them (see below), but not allocated bases. Vendor-specific ion,reusable is not the modern generic reusable binding. pstore is mounted in the previous ROM, but that alone establishes neither ramoops nor persistence. No new dynamic reservation or live FDT header reservation has been inferred.
 
 [CI](../.github/workflows/a7-rev05-memory-lab.yml) builds the DTB against the pinned Linux 6.15-rc1 Exynos source and checks exact addresses/sizes, containment, non-overlap, disabled peripherals and inherited core declarations. It also rejects deliberately corrupted DTB copies. The earlier three revision lab DTBs remain unchanged. The workflow publishes validation evidence only, not a flashable file.
 
 Outstanding before physical boot: exact live reservation flags and dynamic/header reservations, bootloader fixups/load addresses, PSCI/clock/GIC/timer behavior, observable console or persistent log transport, and a tested restore procedure. Generic QEMU Linux 6.15 successfully reached RAM-only PID 1, but that does not demonstrate Exynos7885 boot.
+
+## Archive cross-check (2026-12-12)
+
+The separately saved a7_device_tree.tar agrees byte-for-byte with all
+14 allowlisted RAM/fixed reg properties. The sanitized reference now
+also records the three previous-ROM dynamic allocation requests:
+btabox 4 MiB; crypto 32 MiB; video_stream 72 MiB. Both ION nodes use
+4 MiB alignment encoded in **two cells**, even though the parent size
+width is one cell. Video has alloc-ranges 0x80000000/0x80000000 (a
+window covering multiple RAM banks and a hole). These are *requests*,
+not the physical addresses actually returned by the legacy allocator.
+Do not copy the vendor ION flags or legacy-width alignment directly
+into a generic modern reserved-memory binding.
+
+The archive's DTBH selector covers revisions 3–255, not a measurement
+of the physical revision. Its chosen initrd interval is
+[0x89000000, 0x890cfb6a) in the previous boot. The timer declaration
+is 26 MHz with legacy PPI flags 0xff01. These observations do not
+establish the new loader's addresses, timer rate or interrupt mode.
+The archive is an unpacked DT property tree, so it cannot reveal
+the FDT header reservation table.

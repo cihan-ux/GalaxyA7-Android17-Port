@@ -1,5 +1,5 @@
 {
-  "source": "Sanitized allowlisted register cells from user-provided a7_final_report.txt, lines 92–119, dated 2026-12-09 (live Android 11). Property names from a7_advanced_report.txt, lines 187–288.",
+  "source": "Sanitized allowlisted register cells from user-provided a7_final_report.txt, lines 92–119, dated 2026-12-09 (live Android 11). Property names from a7_advanced_report.txt, lines 187–288. Cross-checked against the allowlisted numeric properties in user-provided a7_device_tree.tar; all fourteen reg values agree.",
   "model": "SM-A750F",
   "revision": 5,
   "reg_cell_format": "big-endian 2 address cells + 1 size cell",
@@ -40,7 +40,63 @@
   },
   "live_fixed_generic_no_map_present": false,
   "live_fixed_generic_reusable_present": false,
-  "dynamic_values_available": false,
+  "dynamic_values_available": true,
   "live_fdt_header_reservations_available": false,
-  "boot_ready": false
+  "boot_ready": false,
+  "dynamic_requests": {
+    "btabox_rmem": {
+      "size": "00 40 00 00"
+    },
+    "crypto": {
+      "size": "02 00 00 00",
+      "alignment": "00 00 00 00 00 40 00 00"
+    },
+    "video_stream": {
+      "size": "04 80 00 00",
+      "alignment": "00 00 00 00 00 40 00 00",
+      "alloc-ranges": "00 00 00 00 80 00 00 00 80 00 00 00"
+    }
+  },
+  "dynamic_runtime_bases_available": false,
+  "archived_legacy_boot": {
+    "root_cells": {
+      "#address-cells": "00 00 00 02",
+      "#size-cells": "00 00 00 01",
+      "model_info-chip": "00 00 1e cd",
+      "model_info-hw_rev": "00 00 00 03",
+      "model_info-hw_rev_end": "00 00 00 ff"
+    },
+    "timer": {
+      "clock-frequency": "01 8c ba 80",
+      "interrupts": "00 00 00 01 00 00 00 0d 00 00 ff 01 00 00 00 01 00 00 00 0e 00 00 ff 01 00 00 00 01 00 00 00 0b 00 00 ff 01 00 00 00 01 00 00 00 0a 00 00 ff 01"
+    },
+    "chosen": {
+      "linux,initrd-start": "89 00 00 00",
+      "linux,initrd-end": "89 0c fb 6a"
+    },
+    "console_name": "ram",
+    "snapshot_setup_address": "0x91200000",
+    "snapshot_dt_node_present": true,
+    "ramoops_dt_node_present": false,
+    "previous_iomem": {
+      "kernel_code": {
+        "start": "0x80098000",
+        "end_inclusive": "0x81098fff"
+      },
+      "kernel_data": {
+        "start": "0x815b8000",
+        "end_inclusive": "0x81a40fff"
+      }
+    },
+    "previous_kernel_config": {
+      "EXYNOS_SNAPSHOT": true,
+      "EXYNOS_SNAPSHOT_MINIMIZED_MODE": false,
+      "EXYNOS_SNAPSHOT_HOOK_LOGGER": true,
+      "EXYNOS_SNAPSHOT_SFRDUMP": true,
+      "EXYNOS_SNAPSHOT_PSTORE": true,
+      "EXYNOS_CORESIGHT": false,
+      "PSTORE_RAM": true
+    },
+    "source": "a7_device_tree.tar allowlisted properties and a7_system_report.txt lines 190–194, 4804–4827 and 5112–5115. Previous kernel, not bootloader API."
+  }
 }

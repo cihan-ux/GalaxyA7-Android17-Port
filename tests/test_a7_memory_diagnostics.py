@@ -79,6 +79,14 @@ class MemoryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(node["alignment_bytes"], 0x100000)
         self.assertEqual(node["allocation_ranges"], [{"start": "0xc0000000", "size_bytes": 0x40000000}])
         self.assertIs(collect(props.get, ls)["reserved"][1]["no_map"], False)
+        props[p + "alignment"] = pack(0, 0x400000)
+        props[p + "ion,reusable"] = b""
+        props[p + "ion,secure"] = b""
+        node = collect(props.get, ls)["reserved"][0]
+        self.assertEqual(node["alignment_cells"], 2)
+        self.assertEqual(node["alignment_bytes"], 0x400000)
+        self.assertTrue(node["ion_reusable"])
+        self.assertTrue(node["ion_secure"])
 
     def test_sanitized_live_header_timer_and_console_data(self):
         # Valid header reservation table; struct/string payload is irrelevant.
@@ -89,8 +97,12 @@ class MemoryDiagnosticsTests(unittest.TestCase):
         props, ls = fixture()
         props[ROOT + "/timer/clock-frequency"] = pack(26000000)
         props[ROOT + "/timer/interrupts"] = pack(1, 13, 0xff01)
+        props[ROOT + "/chosen/linux,initrd-start"] = pack(0x89000000)
         files = {
             "/sys/firmware/fdt": dtb,
+            "/sys/module/ramoops/parameters/mem_address": b"0x92400000\n",
+            "/sys/module/ramoops/parameters/mem_size": b"32768\n",
+            "/sys/module/ramoops/parameters/pmsg_size": b"PRIVATE",
             "/proc/consoles": b"ram -W- (E) 5:1\nPRIVATE -W-\n",
             "/sys/devices/system/clocksource/clocksource0/current_clocksource": b"arch_sys_counter\n",
         }
@@ -98,6 +110,10 @@ class MemoryDiagnosticsTests(unittest.TestCase):
                                     lambda path, n: files.get(path),
                                     lambda path: ["console-ramoops-0", "dmesg-ramoops-1", "SECRET"])
         self.assertEqual(report["timer"]["clock-frequency"], 26000000)
+        self.assertEqual(report["chosen_initrd_fields"]["linux,initrd-start"], "0x89000000")
+        self.assertEqual(report["ramoops_parameters"]["mem_address"], 0x92400000)
+        self.assertEqual(report["ramoops_parameters"]["mem_size"], 32768)
+        self.assertIsNone(report["ramoops_parameters"]["pmsg_size"])
         self.assertEqual(report["console_names"], ["ram", "other"])
         self.assertEqual(report["pstore_record_types"]["console"], 1)
         self.assertFalse(report["boot_ready"])
