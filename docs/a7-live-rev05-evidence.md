@@ -101,3 +101,19 @@ ION, CMA reuse, protection of secure video, or driver attachment.
 No default CMA pool is added. The observed 13 MiB header reservation,
 snapshot ownership and bootloader fixups remain outside this experiment.
 Keep both DTBs off the phone.
+
+## Rev05 header reservation lab
+
+The separate [header lab](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-header-lab.dts)
+selects A7_REV05_HEADER_LAB before including the dynamic tree. This adds
+one /memreserve/ entry for [0xe0000000, 0xe0d00000) before the SoC
+declarations. The fixed and dynamic baseline sources leave it off.
+The workflow compares the compiled header lab against the dynamic DTB,
+checks the recorded kernel, initrd, snapshot, fixed and FDT-sized ranges,
+and rejects missing, shifted and shortened reservations.
+
+These intervals describe the previous phone boot. A memreserve entry is
+not a no-map directive and cannot prevent the bootloader itself from
+overwriting memory. The final loader-modified DTB, actual Image footprint,
+initrd and DTB destinations, and the reservation owner remain unknown.
+Do not flash or assume the historical addresses will be reused.
