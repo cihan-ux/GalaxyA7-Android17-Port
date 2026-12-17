@@ -20,6 +20,10 @@
  */
 
 /dts-v1/;
+#ifdef A7_REV05_HEADER_LAB
+/* Single observed FDT header entry. Lab-only, owner unknown. */
+/memreserve/ 0xe0000000 0x00d00000;
+#endif
 #include "exynos7885.dtsi"
 
 / {

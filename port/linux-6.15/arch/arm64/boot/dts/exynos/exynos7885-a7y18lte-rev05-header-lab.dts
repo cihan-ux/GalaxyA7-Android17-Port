@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Compiler experiment only. No bootloader handoff or boot image.
+#define A7_REV05_HEADER_LAB 1
+#include "exynos7885-a7y18lte-rev05-dynamic-lab.dts"

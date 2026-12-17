@@ -3,6 +3,8 @@ on:
   push:
     branches: [dev/a7-android17-vintf-preflight]
     paths:
+      - 'tools/check_a7_header_lab.py'
+      - 'tools/a7_fdt_reservations.py'
       - '.github/workflows/a7-dynamic-lab.yml'
       - 'tools/check_a7_dynamic_lab.py'
       - 'port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte*.dts*'
@@ -38,6 +40,7 @@ jobs:
           make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 defconfig
           make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j2 exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb
           make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j2 exynos/exynos7885-a7y18lte-rev05-dynamic-lab.dtb
+          make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j2 exynos/exynos7885-a7y18lte-rev05-header-lab.dtb
       - name: Check geometry and reject invalid copies
         run: |
           set -euo pipefail
@@ -57,4 +60,7 @@ jobs:
           reject_change /reserved-memory/btabox_rmem reg 8 fdc00000 400000
           reject_change /reserved-memory/btabox_rmem size 200000
           reject_change /memory@80000000 reg 0 80000000 100000
-          sha256sum "$base" "$dyn"
+          hdr=$prefix-header-lab.dtb
+          python3 tools/a7_fdt_reservations.py --self-test
+          python3 tools/check_a7_header_lab.py "$dyn" "$hdr"
+          sha256sum "$base" "$dyn" "$hdr"
