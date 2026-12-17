@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// A7 Rev05 allocation geometry only. No boot or DMA consumer support.
+// No vendor ION flags, secure heap or implicit default CMA pool.
+// The pinned kernel reads alignment with dt_root_addr_cells (two).
+#include "exynos7885-a7y18lte-rev05-memory-lab.dts"
+
+/ {
+	reserved-memory {
+		btabox_rmem {
+			size = <0x00400000>;
+		};
+
+		crypto {
+			size = <0x02000000>;
+			alignment = <0 0x00400000>;
+		};
+
+		video_stream {
+			size = <0x04800000>;
+			alignment = <0 0x00400000>;
+			alloc-ranges = <0 0x80000000 0x80000000>;
+		};
+	};
+};
