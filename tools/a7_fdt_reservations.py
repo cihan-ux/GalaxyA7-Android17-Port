@@ -60,6 +60,35 @@ class Tests(unittest.TestCase):
             self.assertEqual(inspect(stream)["header_entries"], 1)
             self.assertEqual(stream.tell(), 72)
 
+    def test_a7_observed_map_20261217(self):
+        from check_a7_legacy_boot_evidence import analyze, contains, overlaps
+        from check_a7_rev05_memory_dtb import load_reference, REFERENCE
+        prefix = bytes.fromhex(
+            "d00dfeed 00027ec7 00000048 00022a84 00000028 "
+            "00000011 00000010 00000000 00005443 00022a3c "
+            "00000000 e0000000 00000000 00d00000 "
+            "00000000 00000000 00000000 00000000")
+        result = inspect(BytesIO(prefix))
+        self.assertEqual(result["header_entries"], 1)
+        self.assertEqual(result["legacy_ramoops_intersections"], 0)
+        start, size = struct.unpack_from(">QQ", prefix, 40)
+        end = start + size
+        self.assertEqual((start, end), (0xe0000000, 0xe0d00000))
+        ram, fixed = load_reference()
+        self.assertTrue(contains(ram.values(), start, end))
+        self.assertFalse(overlaps(start, end, fixed.values()))
+        report = analyze()
+        rd = report["previous_initrd"]
+        snap = report["legacy_snapshot"]
+        archived = [(int(rd["start"], 16), rd["size_bytes"]),
+                    (int(snap["bootarg_base"], 16), snap["source_derived_bytes"])]
+        old = json.loads(REFERENCE.read_text())["archived_legacy_boot"]
+        for bounds in old["previous_iomem"].values():
+            base = int(bounds["start"], 16)
+            archived.append((base, int(bounds["end_inclusive"], 16) + 1 - base))
+        self.assertFalse(overlaps(start, end, archived))
+        self.assertFalse(result["boot_ready"])
+
     def test_ranges(self):
         blob = self.sample((0x923fffff, 1), (0x92400000, 32768),
                            (0x92408000, 1), (0x892400000, 64), (0, 0))
