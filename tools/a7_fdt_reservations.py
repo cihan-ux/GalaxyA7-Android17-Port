@@ -47,6 +47,19 @@ class Tests(unittest.TestCase):
         return struct.pack(">10I", 0xd00dfeed, tree+16, tree, tree+16,
                            40, 17, 16, 0, 0, 16) + data
 
+    def test_live_header_layout(self):
+        # SM-A750F header, 2026-12-17. Reservation data below is synthetic.
+        header = bytes.fromhex(
+            "d00dfeed 00027ec7 00000048 00022a84 00000028 "
+            "00000011 00000010 00000000 00005443 00022a3c")
+        self.assertEqual(struct.unpack_from(">I", header, 4)[0], 163527)
+        with self.assertRaises(ValueError):
+            inspect(BytesIO(header))
+        for start in (0, 0x92400000):
+            stream = BytesIO(header + struct.pack(">QQQQ", start, 32, 0, 0))
+            self.assertEqual(inspect(stream)["header_entries"], 1)
+            self.assertEqual(stream.tell(), 72)
+
     def test_ranges(self):
         blob = self.sample((0x923fffff, 1), (0x92400000, 32768),
                            (0x92408000, 1), (0x892400000, 64), (0, 0))
