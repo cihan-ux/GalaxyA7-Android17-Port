@@ -43,3 +43,16 @@ is 26 MHz with legacy PPI flags 0xff01. These observations do not
 establish the new loader's addresses, timer rate or interrupt mode.
 The archive is an unpacked DT property tree, so it cannot reveal
 the FDT header reservation table.
+
+## 2026-12-17 live FDT header update
+
+The SM-A750F FDT v17 prefix supersedes the earlier unknown header map.
+At offset 40 the sole entry reserves [0xe0000000, 0xe0d00000)
+(13 MiB), followed by the zero terminator at 56. Structure begins at 72.
+The entry lies inside the bank starting at 0xc0000000 and is separate
+from the ten fixed nodes, measured ramoops, inferred snapshot and archived
+kernel and initrd ranges. Its owner and stability across boots are unknown.
+Keep this interval out of candidate load ranges. The current research
+DTS does not reproduce this header entry. Check the final handoff DTB
+before considering any physical test. Dynamic allocations remain unresolved.
+Replay with python3 tools/a7_fdt_reservations.py --self-test.
