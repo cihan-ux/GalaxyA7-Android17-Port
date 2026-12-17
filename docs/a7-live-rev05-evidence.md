@@ -81,3 +81,23 @@ and disjoint allocations, the only fit between the two CMA pools
 is [0x8fdc00000, 0x8fe000000). This is a conditional inference for
 one boot. The reported zeroes are masked, not measured bases.
 Keep dynamic placement for future kernels. See tools/a7_live_cma.py.
+
+## Linux 6.15 dynamic geometry experiment
+
+The separate [dynamic lab DTS](../port/linux-6.15/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-dynamic-lab.dts) includes the fixed lab.
+It adds 4 MiB for btabox_rmem, 32 MiB for crypto and 72 MiB for video_stream.
+The latter two require 4 MiB alignment. Only video_stream is constrained to
+[0x80000000, 0x100000000). No observed dynamic address is a reg property.
+The pinned kernel at c9639f4bb4a8b307dea059b404d5f0a8b0fe0e4c reads
+alignment using dt_root_addr_cells in drivers/of/of_reserved_mem.c.
+The two-cell encoding is specific to that implementation.
+
+Use the [build workflow](../.github/workflows/a7-dynamic-lab.yml) or run
+python3 tools/check_a7_dynamic_lab.py FIXED.dtb DYNAMIC.dtb after building
+both trees. The validator removes the three nodes from a temporary copy
+and compares the sorted decompilation against the validated baseline.
+It checks declaration geometry only. These nodes do not implement Samsung
+ION, CMA reuse, protection of secure video, or driver attachment.
+No default CMA pool is added. The observed 13 MiB header reservation,
+snapshot ownership and bootloader fixups remain outside this experiment.
+Keep both DTBs off the phone.
