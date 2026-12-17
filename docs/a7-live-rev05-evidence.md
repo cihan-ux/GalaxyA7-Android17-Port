@@ -56,3 +56,16 @@ Keep this interval out of candidate load ranges. The current research
 DTS does not reproduce this header entry. Check the final handoff DTB
 before considering any physical test. Dynamic allocations remain unresolved.
 Replay with python3 tools/a7_fdt_reservations.py --self-test.
+
+## Live CMA snapshot, 2026-12-17
+
+The archived JSON remains request-only. Run python3 tools/a7_live_cma.py
+for the separate debugfs observation. With 4 KiB pages, video_stream
+[0xf0c00000, 0xf5400000) and crypto [0x8fe000000, 0x900000000)
+match 104 MiB of the 108 MiB named requests. The separate 20 MiB
+cma-2 [0x8fc800000, 0x8fdc00000) has no confirmed owner.
+The intervening 4 MiB before crypto are inside memblock reservation 57.
+Size alone cannot attribute this interval to btabox_rmem.
+Do not hardcode these runtime allocations into the Linux 6.15 DTS.
+Memblock entry 6 also matches [0x91200000, 0x92408000) and entry 14
+matches the FDT header reservation. Merged entries do not identify owners.
