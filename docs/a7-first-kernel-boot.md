@@ -174,8 +174,14 @@ Run python3 tools/a7_compare_ramoops.py --self-test to replay this report.
 The source-only analyzer by itself still makes no runtime claim.
 
 There is no ramoops console buffer for ordinary boot messages in this
-configuration. Check the active pstore backend and existing record types
-without reading private logs. A pmsg record alone cannot prove panic
+configuration. On 2026-12-17 the owner observed backend ramoops, character
+device /dev/pmsg0 (249:0), and no visible entries under /sys/fs/pstore.
+Confirm the pstore mount separately. An empty directory cannot establish
+whether records survived a reboot. In the pinned legacy kernel,
+fs/pstore/pmsg.c ignores the return code from write_buf, so a successful
+write alone is insufficient. After a normal warm restart look only for a
+unique marker in pmsg-ramoops-* without printing the record contents.
+Absence is inconclusive because records may be consumed or overwritten. A pmsg record alone cannot prove panic
 capture. Warm-reset retention, modern kernel ownership of this region
 and a recovery path remain unproven. Do not add a reservation or write
 to this address on this evidence alone.
