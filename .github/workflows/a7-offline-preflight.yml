@@ -3,6 +3,7 @@ on:
   push:
     branches: [dev/a7-android17-vintf-preflight]
     paths:
+      - 'tools/a7_live_cma.py'
       - 'tools/a7_fdt_reservations.py'
       - '.github/workflows/a7-offline-preflight.yml'
       - 'tools/a7_compare_ramoops.py'
@@ -20,3 +21,4 @@ jobs:
       - run: python3 tools/a7_vintf_preflight.py --self-test
       - run: python3 tools/a7_compare_ramoops.py --self-test
       - run: python3 tools/a7_fdt_reservations.py --self-test
+      - run: python3 tools/a7_live_cma.py --self-test
