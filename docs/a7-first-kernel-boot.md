@@ -166,9 +166,16 @@ It does not overlap the known archived fixed reservations, previous
 kernel code/data or chosen initrd. This calculation assumes that pinned
 source matches the previous ROM's running implementation.
 
-Do not reserve or write the inferred address. Verify actual read-only
-/sys/module/ramoops/parameters/{mem_address,mem_size,record_size,pmsg_size,console_size}
-from the current A7 kernel first; the legacy ramoops probe exports
-these values. A nonzero matching address still does not establish
-warm-reset persistence or compatibility with modern ramoops. No
-persistent console or safe recovery method has been proven.
+On 2026-12-17 the owner read all five parameters on the SM-A750F from
+/sys/module/ramoops/parameters. The address 2453667840 (0x92400000),
+size 32768, record and pmsg sizes 16384 each and console size 0 match
+the model. The half-open range is [0x92400000, 0x92408000).
+Run python3 tools/a7_compare_ramoops.py --self-test to replay this report.
+The source-only analyzer by itself still makes no runtime claim.
+
+There is no ramoops console buffer for ordinary boot messages in this
+configuration. Check the active pstore backend and existing record types
+without reading private logs. A pmsg record alone cannot prove panic
+capture. Warm-reset retention, modern kernel ownership of this region
+and a recovery path remain unproven. Do not add a reservation or write
+to this address on this evidence alone.
