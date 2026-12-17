@@ -34,6 +34,19 @@ def compare(data):
 
 
 class TestComparison(unittest.TestCase):
+    def test_a7_live_20261217(self):
+        # Owner's SM-A750F, /sys/module/ramoops/parameters, decimal as read.
+        observed = """mem_address=2453667840
+mem_size=32768
+record_size=16384
+pmsg_size=16384
+console_size=0
+"""
+        result = compare(observed)
+        self.assertTrue(result["matches_legacy_model"], result["differences"])
+        self.assertFalse(result["reset_persistence_verified"])
+        self.assertFalse(result["boot_ready"])
+
     def test_parameters(self):
         sample = ("mem_address=0x92400000\nmem_size=32768\nrecord_size=16384\n"
                   "pmsg_size=16384\nconsole_size=0\n")
