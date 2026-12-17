@@ -41,7 +41,41 @@ def check(rows):
     return {"observed": spans, "btabox_rmem_base": None, "boot_ready": False}
 
 
+# /proc/memsize/reserved v1: leading rows in descending base order
+# per mm/memblock.c __rmem_reg_cmp at 6020dfa8315134187f07ca903c9d2ed7ee0256f5.
+PREFIX = (("crypto", 32768), ("btabox_rmem", 4096), ("default_CMA", 20480))
+
+
+def correlate(rows=OBSERVED, prefix=PREFIX):
+    report = check(rows)
+    spans = report["observed"]
+    if prefix != PREFIX or sum(r["bytes"] for r in spans.values()) != 126976 * 1024:
+        raise ValueError("memsize order or reusable total mismatch")
+    if spans["cma-2"]["bytes"] != prefix[2][1] * 1024:
+        raise ValueError("default CMA size mismatch")
+    start = int(spans["cma-2"]["end_exclusive"], 16)
+    end = int(spans["crypto"]["base"], 16)
+    size = analyze()["dynamic_requests"]["btabox_rmem"]["requested_bytes"]
+    if end - start != size or size != prefix[1][1] * 1024:
+        raise ValueError("no exact gap match")
+    report["inferred_for_this_boot"] = {
+        "cma-2": "default_CMA", "btabox_rmem": [hex(start), hex(end)],
+        "end_exclusive": True, "direct_address_observed": False,
+        "assumptions": "same kernel sort order, matching CMA pools, disjoint regions"}
+    return report
+
+
 class Tests(unittest.TestCase):
+    def test_correlation(self):
+        r = correlate()
+        self.assertEqual(r["inferred_for_this_boot"]["btabox_rmem"],
+                         ["0x8fdc00000", "0x8fe000000"])
+        self.assertIsNone(r["btabox_rmem_base"])
+        with self.assertRaises(ValueError):
+            correlate(prefix=PREFIX[::-1])
+        with self.assertRaises(ValueError):
+            correlate({**OBSERVED, "cma-2": (9422847, 5120)})
+
     def test_live(self):
         report = check(OBSERVED)
         regions = report["observed"]
@@ -64,4 +98,4 @@ class Tests(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         unittest.main(argv=[sys.argv[0]])
-    print(json.dumps(check(OBSERVED), indent=2))
+    print(json.dumps(correlate(), indent=2))
