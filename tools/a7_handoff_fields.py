@@ -31,6 +31,11 @@ def compare(prefix, report):
         issues.append("Image text offset or alignment")
     if tags % 8 or spans["tags_as_dtb"][1] > 2 << 20:
         issues.append("DTB alignment or size")
+    # Compare against this boot's named CMA observations as a separate warning.
+    # These regions can move on a different kernel.
+    from a7_live_cma import OBSERVED
+    cma = [(pfn * 4096, count * 4096) for pfn, count in OBSERVED.values()]
+    historical_cma_hits = []
     prior = []
     for name, (start, size) in spans.items():
         require(isinstance(size, int) and size > 0, "bad size")
@@ -41,14 +46,38 @@ def compare(prefix, report):
             issues.append(name + " intersects historical exclusions")
         if overlaps(start, end, prior):
             issues.append(name + " overlaps another candidate span")
+        if overlaps(start, end, cma):
+            historical_cma_hits.append(name)
         prior.append((start, size))
     return {"hypothesis_only": True, "boot_ready": False, "issues": issues,
+            "previous_boot_cma_intersections": historical_cma_hits,
             "fields": {key: hex(val[0]) for key, val in spans.items()},
             "unverified": ["decompression and relocation", "tags meaning",
                            "loader fixups and temporary allocations", "runtime device state"]}
 
 
 class Tests(unittest.TestCase):
+    def test_measured_image(self):
+        # Synthetic header fields only. No kernel placement is proposed.
+        cfg = Path(__file__).resolve().parents[1] / "config/a7-ram-contract-50038586797.json"
+        contract = json.loads(cfg.read_text())
+        image = contract["image"]
+        self.assertEqual(image["effective_image_bytes"] - image["file_bytes"], 386560)
+        def probe(delta, tags=0x8a000000):
+            data = b"ANDROID!" + struct.pack("<10I", image["file_bytes"], 0x82000000,
+                contract["initramfs_bytes"], 0x82000000 + delta, 0, 0, tags, 2048, 8192, 0)
+            return compare(data, contract)
+        extent = image["effective_image_bytes"]
+        for delta in (image["file_bytes"], extent - 1):
+            self.assertIn("ramdisk overlaps another candidate span", probe(delta)["issues"])
+        self.assertEqual(probe(extent)["issues"], [])
+        self.assertFalse(probe(extent)["boot_ready"])
+        self.assertIn("tags_as_dtb intersects historical exclusions",
+                      probe(extent, 0xe0000000)["issues"])
+        self.assertEqual(probe(extent, 0xf0c00000)["previous_boot_cma_intersections"],
+                         ["tags_as_dtb"])
+        self.assertEqual(probe(extent, 0xf0bfa000)["previous_boot_cma_intersections"], [])
+
     def test_fields(self):
         report = {"image": {"effective_image_bytes": 8 << 20, "text_offset_hex": "0x0"},
                   "initramfs_bytes": 65536, "dtb": {"file_bytes": 8192}}
