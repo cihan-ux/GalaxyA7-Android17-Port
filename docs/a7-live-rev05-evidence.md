@@ -69,3 +69,15 @@ Size alone cannot attribute this interval to btabox_rmem.
 Do not hardcode these runtime allocations into the Linux 6.15 DTS.
 Memblock entry 6 also matches [0x91200000, 0x92408000) and entry 14
 matches the FDT header reservation. Merged entries do not identify owners.
+
+## Masked memsize v1 correlation (same boot)
+
+The first rows are crypto (32 MiB), btabox_rmem (4 MiB, unusable)
+and default_CMA (20 MiB). The pinned Samsung mm/memblock.c sorts by
+descending physical base before masking the addresses. The reusable
+total 126976 KiB matches crypto + video_stream + cma-2, supporting
+the default_CMA identification for cma-2. Assuming this sort order
+and disjoint allocations, the only fit between the two CMA pools
+is [0x8fdc00000, 0x8fe000000). This is a conditional inference for
+one boot. The reported zeroes are masked, not measured bases.
+Keep dynamic placement for future kernels. See tools/a7_live_cma.py.
