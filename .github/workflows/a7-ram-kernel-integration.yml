@@ -1,5 +1,9 @@
 name: Exynos7885 RAM-only integrated kernel and Rev05 DTB (NOT FLASHABLE)
 'on':
+  push:
+    branches: [dev/a7-android17-vintf-preflight]
+    paths:
+      - '.github/workflows/a7-ram-kernel-integration.yml'
   pull_request:
     paths:
       - '.github/workflows/a7-ram-kernel-integration.yml'
@@ -76,7 +80,7 @@ jobs:
       - name: Compile actual Exynos kernel Image and Rev05 lab DTB
         run: |
           set -euo pipefail
-          make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j"$(nproc)" Image exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb 2>&1 | tee evidence/build.log
+          make -C kernel O="$GITHUB_WORKSPACE/out" ARCH=arm64 LLVM=1 -j"$(nproc)" Image exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb exynos/exynos7885-a7y18lte-rev05-dynamic-lab.dtb exynos/exynos7885-a7y18lte-rev05-header-lab.dtb 2>&1 | tee evidence/build.log
       - name: Check compiled core driver objects, ARM64 Image and Rev05 DTB
         run: |
           set -euo pipefail
@@ -90,31 +94,36 @@ jobs:
           python3 -c 'from pathlib import Path; p=Path("out/arch/arm64/boot/Image"); assert p.read_bytes()[56:60] == b"ARM\x64"'
           dtb=out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb
           python3 tools/check_a7_rev05_memory_dtb.py "$dtb" | tee evidence/rev05-validation.txt
+          dyn=${dtb%memory-lab.dtb}dynamic-lab.dtb
+          hdr=${dtb%memory-lab.dtb}header-lab.dtb
+          python3 tools/check_a7_dynamic_lab.py "$dtb" "$dyn"
+          python3 tools/check_a7_header_lab.py "$dyn" "$hdr"
           cp "$dtb" bad-timer.dtb
           fdtput -t x bad-timer.dtb /timer interrupts 1 d ff01 1 e ff01 1 b ff01 1 a ff01
           if python3 tools/check_a7_rev05_memory_dtb.py bad-timer.dtb; then
             echo 'Invalid timer trigger accepted' >&2; exit 1
           fi
+          dtb="$hdr"
           sha256sum out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/inputs-sha256.txt
           stat -c '%n %s bytes' out/arch/arm64/boot/Image "$dtb" ram-payload/initramfs.cpio.gz | tee evidence/sizes.txt
       - name: Validate offline ARM64 boot contract without generating boot image
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tests -p test_a7_boot_contract.py -v
-          python3 tools/check_a7_boot_contract.py candidate --image out/arch/arm64/boot/Image --dtb out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-memory-lab.dtb --initramfs ram-payload/initramfs.cpio.gz | tee evidence/boot-contract.json
-      - name: Boot the same Exynos-enabled Image on virtual GICv2 and four Cortex-A53 CPUs
+          python3 tools/check_a7_boot_contract.py candidate --image out/arch/arm64/boot/Image --dtb out/arch/arm64/boot/dts/exynos/exynos7885-a7y18lte-rev05-header-lab.dtb --initramfs ram-payload/initramfs.cpio.gz | tee evidence/boot-contract.json
+      - name: Boot the same Exynos-enabled Image on virtual GICv2 and eight Cortex-A53 CPUs
         run: |
           set -euo pipefail
           rc=0
-          timeout 90s qemu-system-aarch64 -nic none -machine virt,gic-version=2 -cpu cortex-a53 -m 1024 -smp 4 -nographic -no-reboot -kernel out/arch/arm64/boot/Image -initrd ram-payload/initramfs.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > evidence/qemu-boot.log 2>&1 || rc=$?
+          timeout 90s qemu-system-aarch64 -nic none -machine virt,gic-version=2 -cpu cortex-a53 -m 1024 -smp 8 -nographic -no-reboot -kernel out/arch/arm64/boot/Image -initrd ram-payload/initramfs.cpio.gz -append 'console=ttyAMA0 rdinit=/init' > evidence/qemu-boot.log 2>&1 || rc=$?
           cat evidence/qemu-boot.log
           test "$rc" -eq 124
           grep -q 'Linux version 6.15.0-rc1' evidence/qemu-boot.log
           grep -q A7_FIRST_USERSPACE_ENTERED evidence/qemu-boot.log
           grep -q A7_FIRST_USERSPACE_READY evidence/qemu-boot.log
-          grep -q 'A7_FIRST_USERSPACE_CPUS=4' evidence/qemu-boot.log
+          grep -q 'A7_FIRST_USERSPACE_CPUS=8' evidence/qemu-boot.log
           grep -q A7_FIRST_USERSPACE_TIMER_OK evidence/qemu-boot.log
-          ! grep -Eq 'A7_FIRST_USERSPACE_.*FAILED|Kernel panic' evidence/qemu-boot.log
+          if grep -Eq 'A7_FIRST_USERSPACE_.*FAILED|Kernel panic' evidence/qemu-boot.log; then exit 1; fi
           echo 'EXYNOS_SOURCE_VIRTUAL_BOOT_OK' | tee evidence/virtual-gate.txt
       - name: Preserve research evidence only
         if: always()
