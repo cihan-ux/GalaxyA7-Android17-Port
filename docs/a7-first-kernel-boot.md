@@ -185,3 +185,14 @@ Absence is inconclusive because records may be consumed or overwritten. A pmsg r
 capture. Warm-reset retention, modern kernel ownership of this region
 and a recovery path remain unproven. Do not add a reservation or write
 to this address on this evidence alone.
+
+### Warm restart observation (2026-12-17)
+
+Before restart pstore was mounted rw and empty. Writing A7_ANDROID17_TEST_1712
+to /dev/pmsg0 produced no reported error. After restart pmsg-ramoops-0
+appeared with 16372 bytes. grep -al printed no matching path (exit status
+not captured). The pinned fs/pstore/ram_core.c header has three 32-bit
+fields, leaving 16384 - 12 = 16372 bytes without ECC. This is consistent
+with a full ring and possible overwrite, but does not establish the cause.
+A previous PMSG record was exposed. Marker retention, panic capture and
+Linux 6.15 boot logging remain unverified. No raw logs collected.
