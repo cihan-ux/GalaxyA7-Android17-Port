@@ -1,0 +1,17 @@
+{
+  "source": "https://github.com/cihan-ux/GalaxyA7-Android17-Port/actions/runs/50038586797",
+  "commit": "a5f5563ab5402511d619f2023a3de46b86c81ef8",
+  "image": {
+    "file_bytes": 6035968,
+    "text_offset_hex": "0x0",
+    "effective_image_bytes": 6422528
+  },
+  "dtb": {
+    "file_bytes": 21541
+  },
+  "initramfs_bytes": 251919,
+  "virtual_cpus": 8,
+  "virtual_timer_ok": true,
+  "virtual_board": "QEMU virt GICv2 Cortex-A53, generated DTB",
+  "boot_ready": false
+}
